@@ -1,0 +1,74 @@
+name: ExperienceLog iOS
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      upload_testflight:
+        description: 'Sign and upload to TestFlight'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compile for simulator
+        run: |
+          xcodebuild -project ExperienceLog.xcodeproj -scheme ExperienceLog \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/experience-log-build" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package simulator app
+        run: |
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/experience-log-build/Build/Products/Debug-iphonesimulator/ExperienceLog.app" \
+            "$RUNNER_TEMP/ExperienceLog-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ExperienceLog-Simulator
+          path: ${{ runner.temp }}/ExperienceLog-Simulator.zip
+          if-no-files-found: error
+      - name: Archive and upload to TestFlight
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_testflight }}
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_TEAM_ID:?Missing Apple team ID}" "${IOS_BUNDLE_ID:?Missing app bundle ID}"
+          : "${ASC_KEY_ID:?Missing API key ID}" "${ASC_ISSUER_ID:?Missing issuer ID}" "${ASC_PRIVATE_KEY:?Missing API key}"
+          key_file="$RUNNER_TEMP/AuthKey.p8"
+          umask 077
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key_file" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          archive="$RUNNER_TEMP/ExperienceLog.xcarchive"
+          build_number="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          xcodebuild -project ExperienceLog.xcodeproj -scheme ExperienceLog \
+            -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" \
+            CURRENT_PROJECT_VERSION="$build_number" "${auth[@]}" archive
+          plutil -create xml1 "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert method -string app-store-connect "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert destination -string upload "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive -archivePath "$archive" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${auth[@]}"
