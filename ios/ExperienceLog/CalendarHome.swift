@@ -144,17 +144,17 @@ struct CalendarHome: View {
         return Button { selected = date } label: {
             Text(Dates.label(date, "d"))
                 .fontWeight(chosen || today ? .bold : .regular)
-                .foregroundStyle(chosen ? Color.white : today ? Palette.green : Color.primary)
+                .foregroundStyle(chosen ? Color.white : today ? Palette.accent : Color.primary)
                 .frame(width: 30, height: 30)
-                .background(chosen ? (today ? Color.red : Palette.green) : .clear, in: Circle())
+                .background(chosen ? (today ? Palette.visitToday : Palette.green) : .clear, in: Circle())
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .overlay(alignment: .topTrailing) {
                     if due || count > 0 {
-                        Circle().fill(due ? Color.red : Palette.green).frame(width: 6, height: 6)
+                        Circle().fill(due ? Palette.warning : Palette.accent).frame(width: 6, height: 6)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if count > 0 { Text("+\(count)").font(.system(size: 9)).foregroundStyle(Palette.green) }
+                    if count > 0 { Text("+\(count)").font(.system(size: 9)).foregroundStyle(Palette.accent) }
                 }
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(Dates.label(date, "M월 d일"))
@@ -167,7 +167,7 @@ struct CalendarHome: View {
     private func tab(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) { Image(systemName: icon); Text(title).font(.caption.weight(.semibold)) }
-                .frame(maxWidth: .infinity).foregroundStyle(active ? Palette.green : Color.secondary)
+                .frame(maxWidth: .infinity).foregroundStyle(active ? Palette.accent : Color.secondary)
         }
     }
 
@@ -197,7 +197,7 @@ struct CalendarHome: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(Dates.sameDay(item.deadline, Date()) ? "캠페인 마감 D-Day" : "캠페인 마감")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warning)
                 Spacer(minLength: 8)
                 chip(item)
             }
@@ -208,7 +208,7 @@ struct CalendarHome: View {
                     var updated = item
                     updated.completed = Date()
                     _ = store.save(updated)
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(.borderedProminent).tint(Palette.green)
             }
         }.listRowBackground(Palette.cream)
     }
@@ -219,7 +219,7 @@ struct CalendarHome: View {
             HStack {
                 Text((today ? "오늘 방문 예정" : "방문예정") + (item.time.map { " " + Dates.label($0, "HH:mm") } ?? ""))
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                    .padding(6).background(today ? Color.red : Palette.green, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(6).background(today ? Palette.visitToday : Palette.green, in: RoundedRectangle(cornerRadius: 6))
                 Spacer(minLength: 8)
                 chip(item)
             }

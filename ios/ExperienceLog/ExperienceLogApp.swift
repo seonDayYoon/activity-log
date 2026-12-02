@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PhotosUI
 import Vision
 import UserNotifications
@@ -8,17 +9,29 @@ enum Fulfillment: String, Codable, CaseIterable {
 
     var tint: Color {
         switch self {
-        case .visit: Palette.green
-        case .takeout: Color(red: 0.53, green: 0.34, blue: 0.12)
-        case .delivery: Color(red: 0.25, green: 0.37, blue: 0.55)
+        case .visit: Palette.accent
+        case .takeout: Palette.adaptive(0x87571f, 0xf4c480)
+        case .delivery: Palette.adaptive(0x405e8c, 0xafccff)
         }
     }
 }
 
 enum Palette {
     static let green = Color(red: 0.30, green: 0.40, blue: 0.33)
-    static let cream = Color(red: 0.99, green: 0.97, blue: 0.93)
-    static let gray = Color(red: 0.90, green: 0.91, blue: 0.90)
+    static let accent = adaptive(0x4d6654, 0xb3d3bb)
+    static let cream = adaptive(0xfcf8ed, 0x292721)
+    static let gray = adaptive(0xe6e8e5, 0x303532)
+    static let warning = adaptive(0xa93126, 0xffa698)
+    static let visitToday = Color(red: 0.66, green: 0.19, blue: 0.15)
+
+    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let value = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((value >> 16) & 255) / 255,
+                           green: CGFloat((value >> 8) & 255) / 255,
+                           blue: CGFloat(value & 255) / 255, alpha: 1)
+        })
+    }
 }
 
 struct Campaign: Identifiable, Codable {
@@ -152,7 +165,7 @@ enum Dates {
                 .environmentObject(store)
                 .environment(\.calendar, Dates.calendar)
                 .environment(\.timeZone, Dates.zone)
-                .tint(Palette.green)
+                .tint(Palette.accent)
         }
     }
 }

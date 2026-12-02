@@ -40,7 +40,7 @@ struct CampaignEditor: View {
                 Section("제공 내역 및 비고") {
                     TextEditor(text: $item.note).frame(minHeight: 110).accessibilityLabel("비고")
                 }
-                if let validation { Text(validation).foregroundStyle(.red) }
+                if let validation { Text(validation).foregroundStyle(Palette.warning) }
             }
             .navigationTitle(item.draft ? "캠페인 일정 검토" : "캠페인 일정 관리")
             .navigationBarTitleDisplayMode(.inline)
@@ -104,7 +104,7 @@ struct ImportScreen: View {
                     Label("캡처 이미지 선택", systemImage: "photo")
                 }
                 if processing { ProgressView("이미지 분석 중") }
-                if let message { Text(message).foregroundStyle(.red) }
+                if let message { Text(message).foregroundStyle(Palette.warning) }
                 Section("가져온 텍스트 확인") {
                     TextEditor(text: $text).frame(minHeight: 200)
                 }
