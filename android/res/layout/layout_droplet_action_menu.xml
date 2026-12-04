@@ -1,0 +1,28 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipChildren="false" android:clipToPadding="false">
+    <View android:id="@+id/droplet_backdrop"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="#50000000" android:importantForAccessibility="no" />
+    <ScrollView android:id="@+id/droplet_scroll" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingHorizontal="24dp"
+        android:paddingTop="6dp" android:paddingBottom="5dp" android:clipToPadding="false"
+        android:clipChildren="false" android:scrollbars="none" android:overScrollMode="never">
+        <LinearLayout android:id="@+id/droplet_items" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical"
+            android:clipChildren="false" android:clipToPadding="false">
+            <include android:id="@+id/droplet_manual" layout="@layout/droplet_menu_item"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <include android:id="@+id/droplet_text" layout="@layout/droplet_menu_item"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+            <include android:id="@+id/droplet_image" layout="@layout/droplet_menu_item"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+            <include android:id="@+id/droplet_floating" layout="@layout/droplet_menu_item"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+        </LinearLayout>
+    </ScrollView>
+    <ImageButton android:id="@+id/droplet_close" android:layout_width="56dp" android:layout_height="56dp"
+        android:background="@drawable/bg_droplet_close" android:src="@drawable/ic_nav_add"
+        android:tint="@android:color/white" android:padding="16dp" android:elevation="5dp"
+        android:stateListAnimator="@null" android:contentDescription="일정 추가 메뉴 닫기" />
+</FrameLayout>

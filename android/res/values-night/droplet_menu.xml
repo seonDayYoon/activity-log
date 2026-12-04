@@ -1,0 +1,8 @@
+<resources>
+    <color name="droplet_surface">#28251E</color>
+    <color name="droplet_icon_background">#334238</color>
+    <color name="droplet_ink">#EFF5EF</color>
+    <color name="droplet_green">#B6D3BC</color>
+    <color name="droplet_chevron">#A3A79F</color>
+    <color name="droplet_ripple">#38B6D3BC</color>
+</resources>

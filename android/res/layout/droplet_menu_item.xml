@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@drawable/bg_droplet_menu_item" android:gravity="center_vertical"
+    android:clickable="true" android:focusable="true" android:elevation="4dp"
+    android:minHeight="62dp" android:paddingStart="10dp" android:paddingEnd="15dp" android:paddingVertical="6dp">
+    <ImageView android:id="@+id/droplet_icon" android:layout_width="40dp" android:layout_height="40dp"
+        android:background="@drawable/bg_droplet_icon" android:scaleType="center" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/droplet_title" android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:layout_marginStart="12dp" android:layout_marginEnd="4dp"
+        android:textSize="16sp" android:textColor="@color/droplet_ink" android:fontFamily="@font/pretendard_semibold" />
+    <ImageView android:layout_width="20dp" android:layout_height="20dp"
+        android:src="@drawable/ic_chevron_right" android:importantForAccessibility="no" />
+</LinearLayout>

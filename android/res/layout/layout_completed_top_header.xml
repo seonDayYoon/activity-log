@@ -1,0 +1,76 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingBottom="8dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:background="@drawable/completed_segment_pill"
+            android:padding="4dp" android:clipChildren="false" android:clipToPadding="false">
+            <TextView android:id="@+id/completed_pending_tab" style="@style/CompletedSegmentText"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="확인대기" />
+            <TextView android:id="@+id/completed_done_tab" style="@style/CompletedSegmentText"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="완료목록" />
+        </LinearLayout>
+        <TextView android:id="@+id/completed_sort" style="@style/CompletedSegmentText"
+            android:layout_width="104dp" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:textColor="@color/completed_accent" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/completed_controls" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical">
+        <LinearLayout android:id="@+id/completed_period_controls"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/completed_previous" style="@style/CompletedSegmentText"
+                android:layout_width="48dp" android:layout_height="48dp"
+                android:text="‹" android:textColor="@color/completed_accent" android:textSize="25sp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:gravity="center">
+                <TextView android:id="@+id/completed_date" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/pretendard_bold" android:textColor="@color/completed_text"
+                    android:textSize="18sp" android:gravity="center" android:drawablePadding="4dp"
+                    android:drawableStart="@drawable/ic_form_deadline" android:drawableTint="@color/completed_accent" />
+            </LinearLayout>
+            <TextView android:id="@+id/completed_next" style="@style/CompletedSegmentText"
+                android:layout_width="48dp" android:layout_height="48dp"
+                android:text="›" android:textColor="@color/completed_accent" android:textSize="25sp" />
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:padding="2dp" android:background="@drawable/completed_period_group">
+                <TextView android:id="@+id/completed_monthly" style="@style/CompletedSegmentText"
+                    android:layout_width="44dp" android:layout_height="match_parent"
+                    android:minHeight="32dp" android:paddingHorizontal="4dp"
+                    android:background="@drawable/completed_period_item" android:text="월간" />
+                <TextView android:id="@+id/completed_annual" style="@style/CompletedSegmentText"
+                    android:layout_width="44dp" android:layout_height="match_parent"
+                    android:minHeight="32dp" android:paddingHorizontal="4dp"
+                    android:background="@drawable/completed_period_item" android:text="연간" />
+            </LinearLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/completed_summary" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:paddingHorizontal="12dp" android:paddingVertical="9dp"
+            android:background="@drawable/completed_summary_card" android:gravity="center_vertical"
+            android:drawableStart="@drawable/ic_form_check" android:drawableTint="@color/completed_accent"
+            android:drawablePadding="8dp" android:fontFamily="@font/pretendard_bold"
+            android:textColor="@color/completed_text" android:textSize="15sp" />
+        <LinearLayout android:id="@+id/completed_export_heading"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:layout_marginBottom="6dp" android:gravity="center_vertical">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:fontFamily="@font/pretendard_bold" android:textColor="@color/completed_text"
+                android:textSize="15sp" android:text="리포트 및 내역 저장" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/completed_export_actions"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <include android:id="@+id/completed_excel" layout="@layout/completed_export_button"
+                android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            <include android:id="@+id/completed_pdf" layout="@layout/completed_export_button"
+                android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="10dp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
