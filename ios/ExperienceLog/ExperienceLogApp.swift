@@ -1,17 +1,19 @@
 import SwiftUI
-import UIKit
 import PhotosUI
 import Vision
 import UserNotifications
 
 enum Fulfillment: String, Codable, CaseIterable {
-    case visit = "방문", takeout = "테이크아웃", delivery = "배송"
+    case visit = "방문", takeout = "테이크아웃", delivery = "배송", home = "재택"
+
+    var allowsVisit: Bool { self == .visit || self == .takeout }
 
     var tint: Color {
         switch self {
         case .visit: Palette.accent
         case .takeout: Palette.adaptive(0x87571f, 0xf4c480)
         case .delivery: Palette.adaptive(0x405e8c, 0xafccff)
+        case .home: Palette.adaptive(0x644579, 0xe1c6f4)
         }
     }
 }
@@ -27,9 +29,9 @@ enum Palette {
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             let value = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat((value >> 16) & 255) / 255,
-                           green: CGFloat((value >> 8) & 255) / 255,
-                           blue: CGFloat(value & 255) / 255, alpha: 1)
+            return UIColor(red: Double((value >> 16) & 255) / 255,
+                           green: Double((value >> 8) & 255) / 255,
+                           blue: Double(value & 255) / 255, alpha: 1)
         })
     }
 }
@@ -48,10 +50,10 @@ struct Campaign: Identifiable, Codable {
     var completed: Date?
     var draft = false
 
-    var pending: Bool { completed == nil && (draft || visit == nil) }
+    var pending: Bool { completed == nil && (draft || (fulfillment.allowsVisit && visit == nil) || (deadline == nil && visit == nil)) }
 
     var reminderDate: Date? {
-        guard let visit, let time else { return nil }
+        guard fulfillment.allowsVisit, let visit, let time else { return nil }
         let parts = Dates.calendar.dateComponents([.hour, .minute], from: time)
         return Dates.calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0,
                                    second: 0, of: visit)
@@ -84,6 +86,7 @@ enum Dates {
     @Published private(set) var items: [Campaign] = []
     @Published var error: String?
     private let file: URL
+    private var processingCaptures = false
 
     init() {
         file = URL.applicationSupportDirectory.appending(path: "campaigns.json")
@@ -112,6 +115,31 @@ enum Dates {
         if persist(items.filter { $0.id != item.id }) {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [item.id.uuidString])
         }
+    }
+
+    func importSharedCaptures() async -> Int {
+        guard !processingCaptures, let queue = try? SharedCapture.directory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: queue, includingPropertiesForKeys: nil)
+        else { return 0 }
+        processingCaptures = true
+        defer { processingCaptures = false }
+        var imported = 0
+        for file in files where file.pathExtension == "capture" {
+            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
+            if !items.contains(where: { $0.id == id }) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let text = (try? await CaptureOCR.recognize(data)) ?? ""
+                var draft = ImportParser.draft(from: text)
+                draft.id = id
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    draft.note = "공유한 캡처에서 텍스트를 읽지 못했습니다. 일정 정보를 직접 확인해 주세요."
+                }
+                guard save(draft) else { break }
+                imported += 1
+            }
+            try? FileManager.default.removeItem(at: file)
+        }
+        return imported
     }
 
     private func persist(_ updated: [Campaign]) -> Bool {

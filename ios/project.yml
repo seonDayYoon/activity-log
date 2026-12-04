@@ -7,20 +7,63 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    EXPERIENCE_LOG_BUNDLE_ID: kr.cheheom.calendar.ios
+    EXPERIENCE_LOG_APP_GROUP: group.kr.cheheom.calendar.ios
 targets:
   ExperienceLog:
     type: application
     platform: iOS
     sources: [ExperienceLog]
+    dependencies:
+      - target: ExperienceLogShare
+        embed: true
+    entitlements:
+      path: ExperienceLog.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(EXPERIENCE_LOG_APP_GROUP)"]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: kr.cheheom.calendar.ios
+        PRODUCT_BUNDLE_IDENTIFIER: "$(EXPERIENCE_LOG_BUNDLE_ID)"
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: 체험로그
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: ExperienceLog-Info.plist
+      properties:
+        CFBundleDisplayName: 체험로그
+        UILaunchScreen: {}
+        ExperienceLogAppGroup: "$(EXPERIENCE_LOG_APP_GROUP)"
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  ExperienceLogShare:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension, ExperienceLog/SharedCapture.swift]
+    entitlements:
+      path: ExperienceLogShare.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(EXPERIENCE_LOG_APP_GROUP)"]
+    info:
+      path: ExperienceLogShare-Info.plist
+      properties:
+        CFBundleDisplayName: 체험로그
+        ExperienceLogAppGroup: "$(EXPERIENCE_LOG_APP_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(EXPERIENCE_LOG_BUNDLE_ID).share"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
         CODE_SIGN_STYLE: Automatic
 schemes:
   ExperienceLog:

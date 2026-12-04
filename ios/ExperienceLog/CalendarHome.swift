@@ -1,7 +1,9 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CalendarHome: View {
     @EnvironmentObject private var store: CampaignStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var month = Date()
     @State private var selected = Date()
     @State private var inbox = false
@@ -11,11 +13,21 @@ struct CalendarHome: View {
     @State private var editor: Campaign?
     @State private var importing = false
     @State private var deleteCandidate: Campaign?
+    @State private var sharingGuide = false
+    @State private var booking = false
+    @State private var pendingMode: Fulfillment?
+    @State private var reportDate = Date()
+    @State private var annual = false
+    @State private var oldestFirst = false
+    @State private var report: CompletionReport?
+    @State private var exporting = false
+    @State private var reportType: UTType = .commaSeparatedText
+    @AppStorage("shareGuideSeen") private var shareGuideSeen = false
 
     private var active: [Campaign] { store.items.filter { !$0.draft && $0.completed == nil } }
     private var deadlines: [Campaign] { active.filter { Dates.sameDay($0.deadline, selected) } }
     private var visits: [Campaign] {
-        active.filter { Dates.sameDay($0.visit, selected) }
+        active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, selected) }
             .sorted { ($0.reminderDate ?? .distantFuture) < ($1.reminderDate ?? .distantFuture) }
     }
 
@@ -37,7 +49,39 @@ struct CalendarHome: View {
                         Text("확인대기").tag(false)
                         Text("완료목록").tag(true)
                     }.pickerStyle(.segmented)
-                    let items = store.items.filter { completed ? $0.completed != nil : $0.pending }
+                    if completed {
+                        Picker("기간", selection: $annual) {
+                            Text("월간").tag(false)
+                            Text("연간").tag(true)
+                        }.pickerStyle(.segmented)
+                        HStack {
+                            Button { moveReport(-1) } label: { Image(systemName: "chevron.left") }
+                                .accessibilityLabel("이전 기간")
+                            Spacer()
+                            Text(Dates.label(reportDate, annual ? "yyyy년" : "yyyy년 M월")).fontWeight(.semibold)
+                            Spacer()
+                            Button { moveReport(1) } label: { Image(systemName: "chevron.right") }
+                                .accessibilityLabel("다음 기간")
+                        }.buttonStyle(.borderless)
+                        Toggle("오래된순", isOn: $oldestFirst)
+                    } else {
+                        Picker("제공방식", selection: $pendingMode) {
+                            Text("전체").tag(Optional<Fulfillment>.none)
+                            ForEach(Fulfillment.allCases, id: \.self) { mode in
+                                Text(mode.rawValue).tag(Optional(mode))
+                            }
+                        }
+                    }
+                    let items = visibleInboxItems
+                    Text(completed ? "완료 건수 \(items.count)건" : "확인대기 \(items.count)건")
+                        .fontWeight(.semibold).listRowBackground(Palette.cream)
+                    if completed {
+                        HStack {
+                            Button("CSV 저장") { exportReport(items, pdf: false) }
+                            Spacer()
+                            Button("PDF 저장") { exportReport(items, pdf: true) }
+                        }.buttonStyle(.borderless).disabled(items.isEmpty)
+                    }
                     if items.isEmpty { Text(completed ? "완료한 일정이 없습니다." : "확인할 일정이 없습니다.").foregroundStyle(.secondary) }
                     ForEach(items) { item in
                         inboxCard(item).swipeActions {
@@ -46,6 +90,10 @@ struct CalendarHome: View {
                     }
                 } else {
                     calendar
+                    Button { booking = true } label: {
+                        Label("예약 문자 복사하기", systemImage: "plus")
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }.buttonStyle(.borderless).foregroundStyle(Palette.accent)
                     if !deadlines.isEmpty {
                         Section("마감일") {
                             ForEach(deadlines) { item in deadlineCard(item) }
@@ -61,7 +109,7 @@ struct CalendarHome: View {
                     }
                     if let tomorrow = Dates.calendar.date(byAdding: .day, value: 1, to: Date()),
                        !Dates.sameDay(selected, tomorrow) {
-                        let count = active.filter { Dates.sameDay($0.visit, tomorrow) }.count
+                        let count = active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, tomorrow) }.count
                         if count > 0 {
                             Button("내일 방문 일정 \(count)건 대기 중") { selected = tomorrow; month = tomorrow }
                                 .fontWeight(.semibold).listRowBackground(Palette.gray)
@@ -69,6 +117,7 @@ struct CalendarHome: View {
                     }
                 }
             }.listStyle(.insetGrouped)
+                .contentMargins(.bottom, 20, for: .scrollContent)
             Divider()
             HStack {
                 tab("캘린더", icon: "calendar", active: !inbox) { inbox = false }
@@ -80,11 +129,39 @@ struct CalendarHome: View {
             }.padding(.vertical, 5)
         }
         .confirmationDialog("일정 추가", isPresented: $addMenu, titleVisibility: .visible) {
+            Button(shareGuideSeen ? "공유로 가져오는 방법" : "공유로 가져오기 · 처음 사용") { sharingGuide = true }
             Button("직접 추가") { editor = Campaign() }
             Button("텍스트 및 캡처 이미지로 추가") { importing = true }
             Button("취소", role: .cancel) {}
         }
-        .sheet(item: $editor) { item in CampaignEditor(item: item) }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            if await store.importSharedCaptures() > 0 {
+                inbox = true
+                completed = false
+            }
+        }
+        .alert("공유로 일정 가져오기", isPresented: $sharingGuide) {
+            Button("확인") { shareGuideSeen = true }
+        } message: {
+            Text("캠페인 화면을 캡처하고 공유 → 체험로그를 선택하세요. 체험로그가 보이지 않으면 더 보기 → 편집에서 즐겨찾기에 추가할 수 있습니다. 공유한 캡처는 앱을 열면 확인대기에 표시됩니다.")
+        }
+        .sheet(item: $editor) { item in
+            CampaignEditor(item: item) { updated in
+                if let date = updated.visit ?? updated.deadline {
+                    selected = date
+                    month = date
+                }
+                inbox = updated.pending
+                completed = false
+                if updated.pending { pendingMode = nil }
+            }
+        }
+        .sheet(isPresented: $booking) { BookingMessageSheet() }
+        .fileExporter(isPresented: $exporting, document: report, contentType: reportType,
+                      defaultFilename: "체험로그 완료 내역") { result in
+            if case .failure = result { store.error = "완료 내역 파일을 저장하지 못했습니다." }
+        }
         .sheet(isPresented: $importing) {
             ImportScreen { item in
                 if store.save(item) { inbox = true; completed = false; importing = false }
@@ -94,7 +171,8 @@ struct CalendarHome: View {
             NavigationStack {
                 Form {
                     Button("방문 알림 허용") { Task { await store.requestReminders() } }
-                    Text("일정은 이 iPhone에 저장됩니다. 사진은 선택한 이미지에 한해 기기에서 분석합니다.")
+                    BookingProfileSection()
+                    Text("일정은 이 기기에 저장됩니다. 사진은 선택한 이미지에 한해 기기에서 분석합니다.")
                 }.navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { settings = false } } }
             }
@@ -120,7 +198,7 @@ struct CalendarHome: View {
                 Text(Dates.label(month, "yyyy년 M월")).font(.headline)
                 Spacer()
                 Button { moveMonth(-1) } label: { Image(systemName: "chevron.left").padding(5) }.accessibilityLabel("이전 달")
-                Button("오늘") { selected = Date(); month = selected }
+                Button("오늘로 이동") { selected = Date(); month = selected }
                 Button { moveMonth(1) } label: { Image(systemName: "chevron.right").padding(5) }.accessibilityLabel("다음 달")
             }.buttonStyle(.borderless)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {
@@ -136,21 +214,44 @@ struct CalendarHome: View {
         }.padding(10).listRowBackground(Palette.cream)
     }
 
+    private var visibleInboxItems: [Campaign] {
+        guard completed else {
+            return store.items.reversed().filter { item in
+                item.pending && (pendingMode == nil || item.fulfillment == pendingMode)
+            }
+        }
+        let unit: Calendar.Component = annual ? .year : .month
+        return store.items.compactMap { item -> (Campaign, Date)? in
+            guard let date = item.completed, Dates.calendar.isDate(date, equalTo: reportDate, toGranularity: unit) else { return nil }
+            return (item, date)
+        }.sorted { oldestFirst ? $0.1 < $1.1 : $0.1 > $1.1 }.map { $0.0 }
+    }
+
+    private func moveReport(_ value: Int) {
+        reportDate = Dates.calendar.date(byAdding: annual ? .year : .month, value: value, to: reportDate) ?? reportDate
+    }
+
+    private func exportReport(_ items: [Campaign], pdf: Bool) {
+        reportType = pdf ? .pdf : .commaSeparatedText
+        report = CompletionReport(items: items, period: Dates.label(reportDate, annual ? "yyyy년" : "yyyy년 M월"), pdf: pdf)
+        exporting = true
+    }
+
     private func dayButton(_ date: Date) -> some View {
         let chosen = Dates.sameDay(selected, date)
         let today = Dates.sameDay(Date(), date)
         let due = active.contains { Dates.sameDay($0.deadline, date) }
-        let count = active.filter { Dates.sameDay($0.visit, date) }.count
+        let count = active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, date) }.count
         return Button { selected = date } label: {
             Text(Dates.label(date, "d"))
                 .fontWeight(chosen || today ? .bold : .regular)
                 .foregroundStyle(chosen ? Color.white : today ? Palette.accent : Color.primary)
                 .frame(width: 30, height: 30)
-                .background(chosen ? (today ? Palette.visitToday : Palette.green) : .clear, in: Circle())
+                .background(chosen ? (today ? Color.red : Palette.green) : .clear, in: Circle())
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .overlay(alignment: .topTrailing) {
                     if due || count > 0 {
-                        Circle().fill(due ? Palette.warning : Palette.accent).frame(width: 6, height: 6)
+                        Circle().fill(due ? Color.red : Palette.green).frame(width: 6, height: 6)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -226,7 +327,7 @@ struct CalendarHome: View {
             Text(item.name).fontWeight(.semibold)
             if !item.region.isEmpty { Text(item.region).foregroundStyle(.secondary) }
             HStack {
-                if item.fulfillment != .delivery, let url = mapURL(item.name) {
+                if item.fulfillment.allowsVisit, let url = mapURL(item.name) {
                     Link(destination: url) { Label("지도", systemImage: "mappin.and.ellipse") }
                 }
                 Spacer()
