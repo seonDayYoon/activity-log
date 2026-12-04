@@ -1,0 +1,11 @@
+<resources>
+    <color name="completed_text">#EFF5EF</color>
+    <color name="completed_muted">#B4C0B6</color>
+    <color name="completed_accent">#B6D3BC</color>
+    <color name="completed_segment">#26312A</color>
+    <color name="completed_selected">#38483D</color>
+    <color name="completed_summary_stroke">#4B5A4F</color>
+    <color name="completed_report_stroke">#574F41</color>
+    <color name="completed_report">#28251E</color>
+    <color name="completed_ripple">#32B6D3BC</color>
+</resources>

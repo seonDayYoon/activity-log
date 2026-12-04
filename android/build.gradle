@@ -1,0 +1,70 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def ocrAssets = layout.buildDirectory.dir('mlkit-assets')
+def copyOcrModels = tasks.register('copyOcrModels', Copy) {
+    from('ocr-deps') { include '*.traineddata', 'LICENSE' }
+    into(ocrAssets.map { it.dir('ocr') })
+}
+
+android {
+    namespace 'kr.cheheom.calendar'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'kr.cheheom.calendar'
+        minSdk 30
+        targetSdk 36
+    }
+    signingConfigs {
+        localTest {
+            storeFile file('build/local-test.p12')
+            storePassword 'android'
+            keyAlias 's22-test'
+            keyPassword 'android'
+            storeType 'PKCS12'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.localTest
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            ndk {
+                debugSymbolLevel 'SYMBOL_TABLE'
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src', 'mlkit']
+            res.srcDirs = ['res']
+            assets.srcDirs = [ocrAssets.get().asFile]
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        variant.applicationId.set('com.experience_log')
+        variant.outputs.each { output ->
+            output.versionCode.set(111)
+            output.versionName.set('0.1.110')
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn(copyOcrModels) }
+
+dependencies {
+    implementation files('ocr-deps/ocr.aar')
+    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
+}

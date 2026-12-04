@@ -1,0 +1,37 @@
+<resources>
+    <style name="CalendarTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+    <style name="ScheduleClockDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:timePickerStyle">@style/ScheduleClock</item>
+        <item name="android:colorAccent">#4F6655</item>
+    </style>
+    <style name="ScheduleClock" parent="@android:style/Widget.Material.Light.TimePicker">
+        <item name="android:timePickerMode">clock</item>
+    </style>
+    <style name="ScheduleDatePicker" parent="@style/CalendarTheme">
+        <item name="android:colorAccent">#4F6655</item>
+    </style>
+    <style name="CalendarThemeDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:colorAccent">#B6D3BC</item>
+        <item name="android:windowBackground">#171B18</item>
+    </style>
+    <style name="ScheduleClockDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="android:timePickerStyle">@style/ScheduleClockDark</item>
+        <item name="android:colorAccent">#B6D3BC</item>
+    </style>
+    <style name="ScheduleClockDark" parent="@android:style/Widget.Material.TimePicker">
+        <item name="android:timePickerMode">clock</item>
+    </style>
+    <style name="ScheduleDatePickerDark" parent="@style/CalendarThemeDark" />
+</resources>

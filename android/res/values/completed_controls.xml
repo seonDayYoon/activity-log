@@ -1,0 +1,23 @@
+<resources>
+    <color name="completed_text">#1E2420</color>
+    <color name="completed_muted">#757973</color>
+    <color name="completed_accent">#4F6655</color>
+    <color name="completed_segment">#F5F3ED</color>
+    <color name="completed_selected">#FFFFFF</color>
+    <color name="completed_summary_stroke">#EDE8DF</color>
+    <color name="completed_report_stroke">#EBE5D8</color>
+    <color name="completed_report">#FFFBF3</color>
+    <color name="completed_ripple">#244F6655</color>
+    <style name="CompletedSegmentText">
+        <item name="android:fontFamily">@font/pretendard_semibold</item>
+        <item name="android:textColor">@color/completed_muted</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:background">@drawable/completed_segment_item</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+</resources>
