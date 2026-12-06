@@ -3,11 +3,7 @@ import PhotosUI
 import Vision
 import UserNotifications
 
-enum Fulfillment: String, Codable, CaseIterable {
-    case visit = "방문", takeout = "테이크아웃", delivery = "배송", home = "재택"
-
-    var allowsVisit: Bool { self == .visit || self == .takeout }
-
+extension Fulfillment {
     var tint: Color {
         switch self {
         case .visit: Palette.accent
@@ -33,52 +29,6 @@ enum Palette {
                            green: Double((value >> 8) & 255) / 255,
                            blue: Double(value & 255) / 255, alpha: 1)
         })
-    }
-}
-
-struct Campaign: Identifiable, Codable {
-    var id = UUID()
-    var name = ""
-    var region = ""
-    var platform = ""
-    var fulfillment = Fulfillment.visit
-    var content = "미정"
-    var deadline: Date?
-    var visit: Date?
-    var time: Date?
-    var note = ""
-    var completed: Date?
-    var draft = false
-
-    var pending: Bool { completed == nil && (draft || (fulfillment.allowsVisit && visit == nil) || (deadline == nil && visit == nil)) }
-
-    var reminderDate: Date? {
-        guard fulfillment.allowsVisit, let visit, let time else { return nil }
-        let parts = Dates.calendar.dateComponents([.hour, .minute], from: time)
-        return Dates.calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0,
-                                   second: 0, of: visit)
-    }
-}
-
-enum Dates {
-    static let zone = TimeZone(identifier: "Asia/Seoul")!
-    static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return calendar
-    }()
-
-    static func label(_ date: Date, _ format: String) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = zone
-        formatter.locale = Locale(identifier: "ko_KR")
-        formatter.dateFormat = format
-        return formatter.string(from: date)
-    }
-
-    static func sameDay(_ lhs: Date?, _ rhs: Date) -> Bool {
-        lhs.map { calendar.isDate($0, inSameDayAs: rhs) } ?? false
     }
 }
 
@@ -115,6 +65,14 @@ enum Dates {
         if persist(items.filter { $0.id != item.id }) {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [item.id.uuidString])
         }
+    }
+
+    func completeVisit(_ expected: Campaign, now: Date = .now) {
+        guard var item = items.first(where: { $0.id == expected.id }),
+              item.visit == expected.visit, item.time == expected.time,
+              let available = item.visitCompletionTime, now >= available else { return }
+        item.visitCompleted = now
+        _ = save(item)
     }
 
     func importSharedCaptures() async -> Int {

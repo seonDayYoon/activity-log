@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct CalendarHome: View {
     @EnvironmentObject private var store: CampaignStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var month = Date()
     @State private var selected = Date()
     @State private var inbox = false
@@ -15,6 +16,8 @@ struct CalendarHome: View {
     @State private var deleteCandidate: Campaign?
     @State private var sharingGuide = false
     @State private var booking = false
+    @State private var removing: Removal?
+    @State private var shrinking = false
     @State private var pendingMode: Fulfillment?
     @State private var reportDate = Date()
     @State private var annual = false
@@ -24,10 +27,14 @@ struct CalendarHome: View {
     @State private var reportType: UTType = .commaSeparatedText
     @AppStorage("shareGuideSeen") private var shareGuideSeen = false
 
+    private enum Removal: Equatable {
+        case inbox(UUID), visit(UUID), deadline(UUID)
+    }
+
     private var active: [Campaign] { store.items.filter { !$0.draft && $0.completed == nil } }
     private var deadlines: [Campaign] { active.filter { Dates.sameDay($0.deadline, selected) } }
     private var visits: [Campaign] {
-        active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, selected) }
+        active.filter { Dates.sameDay($0.activeVisit, selected) }
             .sorted { ($0.reminderDate ?? .distantFuture) < ($1.reminderDate ?? .distantFuture) }
     }
 
@@ -84,7 +91,7 @@ struct CalendarHome: View {
                     }
                     if items.isEmpty { Text(completed ? "완료한 일정이 없습니다." : "확인할 일정이 없습니다.").foregroundStyle(.secondary) }
                     ForEach(items) { item in
-                        inboxCard(item).swipeActions {
+                        jellyRow(inboxCard(item), removal: .inbox(item.id)).swipeActions(allowsFullSwipe: false) {
                             Button(role: .destructive) { deleteCandidate = item } label: { Label("삭제", systemImage: "trash") }
                         }
                     }
@@ -96,20 +103,23 @@ struct CalendarHome: View {
                     }.buttonStyle(.borderless).foregroundStyle(Palette.accent)
                     if !deadlines.isEmpty {
                         Section("마감일") {
-                            ForEach(deadlines) { item in deadlineCard(item) }
+                            ForEach(deadlines) { item in
+                                jellyRow(deadlineCard(item), removal: .deadline(item.id))
+                                    .listRowBackground(Palette.cream)
+                            }
                         }
                     }
                     Section(Dates.label(selected, "M월 d일 (E)") + " 방문예정일") {
                         if visits.isEmpty { Text("방문 일정이 없습니다.").foregroundStyle(.secondary) }
                         ForEach(visits) { item in
-                            visitCard(item).swipeActions {
+                            jellyRow(visitCard(item), removal: .visit(item.id)).swipeActions(allowsFullSwipe: false) {
                                 Button(role: .destructive) { deleteCandidate = item } label: { Label("삭제", systemImage: "trash") }
                             }
                         }
                     }
                     if let tomorrow = Dates.calendar.date(byAdding: .day, value: 1, to: Date()),
                        !Dates.sameDay(selected, tomorrow) {
-                        let count = active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, tomorrow) }.count
+                        let count = active.filter { Dates.sameDay($0.activeVisit, tomorrow) }.count
                         if count > 0 {
                             Button("내일 방문 일정 \(count)건 대기 중") { selected = tomorrow; month = tomorrow }
                                 .fontWeight(.semibold).listRowBackground(Palette.gray)
@@ -157,7 +167,7 @@ struct CalendarHome: View {
                 if updated.pending { pendingMode = nil }
             }
         }
-        .sheet(isPresented: $booking) { BookingMessageSheet() }
+        .fullScreenCover(isPresented: $booking) { BookingMessageSheet().presentationBackground(.clear) }
         .fileExporter(isPresented: $exporting, document: report, contentType: reportType,
                       defaultFilename: "체험로그 완료 내역") { result in
             if case .failure = result { store.error = "완료 내역 파일을 저장하지 못했습니다." }
@@ -180,7 +190,9 @@ struct CalendarHome: View {
         .alert("삭제하시겠습니까?", isPresented: Binding(get: { deleteCandidate != nil }, set: {
             if !$0 { deleteCandidate = nil }
         }), presenting: deleteCandidate) { item in
-            Button("삭제", role: .destructive) { store.remove(item) }
+            Button("삭제", role: .destructive) {
+                animateRemoval(inbox ? .inbox(item.id) : .visit(item.id)) { store.remove(item) }
+            }
             Button("취소", role: .cancel) {}
         }
         .alert("체험로그", isPresented: Binding(get: { store.error != nil }, set: {
@@ -241,7 +253,7 @@ struct CalendarHome: View {
         let chosen = Dates.sameDay(selected, date)
         let today = Dates.sameDay(Date(), date)
         let due = active.contains { Dates.sameDay($0.deadline, date) }
-        let count = active.filter { $0.fulfillment.allowsVisit && Dates.sameDay($0.visit, date) }.count
+        let count = active.filter { Dates.sameDay($0.activeVisit, date) }.count
         return Button { selected = date } label: {
             Text(Dates.label(date, "d"))
                 .fontWeight(chosen || today ? .bold : .regular)
@@ -289,6 +301,10 @@ struct CalendarHome: View {
                 chip(item)
             }
             if !item.platform.isEmpty { Text(item.platform).foregroundStyle(.secondary) }
+            if item.completed == nil {
+                if item.noDeadline == true { Text("캠페인 마감일 없음").foregroundStyle(.secondary) }
+                if let notice = item.dateNotice { Text(notice).foregroundStyle(Palette.warning) }
+            }
             if let date = item.completed { Text("완료 " + Dates.label(date, "yyyy.MM.dd")) }
             if item.completed == nil { Button(item.draft ? "검토하기" : "일정 편집") { editor = item }.buttonStyle(.borderless) }
         }
@@ -306,12 +322,14 @@ struct CalendarHome: View {
                 Text(item.name).fontWeight(.semibold)
                 Spacer()
                 Button("완료") {
-                    var updated = item
-                    updated.completed = Date()
-                    _ = store.save(updated)
+                    animateRemoval(.deadline(item.id)) {
+                        guard var updated = store.items.first(where: { $0.id == item.id }) else { return }
+                        updated.completed = Date()
+                        _ = store.save(updated)
+                    }
                 }.buttonStyle(.borderedProminent).tint(Palette.green)
             }
-        }.listRowBackground(Palette.cream)
+        }
     }
 
     private func visitCard(_ item: Campaign) -> some View {
@@ -332,6 +350,42 @@ struct CalendarHome: View {
                 }
                 Spacer()
                 Button("일정 편집") { editor = item }.buttonStyle(.borderless)
+                if let available = item.visitCompletionTime {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        if context.date >= available {
+                            Button("방문 완료") {
+                                animateRemoval(.visit(item.id)) { store.completeVisit(item) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Palette.green)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func jellyRow<Content: View>(_ row: Content, removal: Removal) -> some View {
+        let leaving = removing == removal
+        return row
+            .scaleEffect(x: leaving ? (shrinking ? 0.86 : 1.035) : 1,
+                         y: leaving ? (shrinking ? 0.62 : 0.93) : 1)
+            .opacity(leaving && shrinking ? 0 : 1)
+            .allowsHitTesting(!leaving)
+    }
+
+    private func animateRemoval(_ target: Removal, change: @escaping @MainActor () -> Void) {
+        guard removing == nil else { return }
+        guard !reduceMotion else { change(); return }
+        withAnimation(.easeOut(duration: 0.08)) { removing = target }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            withAnimation(.easeInOut(duration: 0.24)) { shrinking = true }
+            try? await Task.sleep(for: .milliseconds(240))
+            withAnimation(.easeOut(duration: 0.16)) {
+                change()
+                removing = nil
+                shrinking = false
             }
         }
     }

@@ -1,0 +1,52 @@
+import Foundation
+
+@main
+struct ReleaseChecks {
+    static func main() {
+        let visit = Dates.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 19, minute: 47))!
+        let deadline = Dates.calendar.startOfDay(for: visit.addingTimeInterval(86_400))
+        let regular = BookingTemplate(platform: "디너의여왕", date: visit, people: 2, name: "김하늘", nickname: "")
+        let solo = BookingTemplate(platform: "슈퍼멤버스", date: visit, people: 1, name: "김하늘", nickname: "")
+        let initial = regular.text(url: "", inquiry: "")
+        precondition(initial.contains("2026년 12월 3일 (목요일) / 오후 7시 47분"))
+        precondition(initial.contains(BookingTemplate.defaultInquiry))
+        let edited = regular.text(url: "", inquiry: "예약 부탁드립니다.")
+            .replacingOccurrences(of: "업체명: ", with: "업체명: 길동이네")
+        let updated = solo.updating(edited, from: regular)
+        precondition(!updated.contains("체험단에 선정된") && updated.contains("1인 방문도 가능한지"))
+        precondition(updated.contains("업체명: 길동이네") && updated.hasSuffix("예약 부탁드립니다."))
+        precondition(!regular.updating(updated, from: solo).contains("1인 방문도 가능한지"))
+        let imported = ImportParser.draft(from: edited, reference: visit)
+        precondition(imported.name == "길동이네" && imported.reminderDate == visit)
+
+        for value in ["리뷰\n기간\n26.12.01 ~ 26.12.04", "리뷰 기간 26.12.01.  26.12.04.",
+                      "리뷰 기간 26.12.01 − 26.12.04", "리뷰 기간: 12/01-12/04",
+                      "리뷰 기간 12/01\n~ 12/04", "리뷰 등록: 12/02\n리뷰 기간 12/01 ~ 12/04"] {
+            precondition(ImportParser.draft(from: value, reference: visit).deadline == deadline, value)
+        }
+        for value in ["리뷰 기간: 12/01 ~", "리뷰 기간: 12/04 ~ 12/01", "리뷰 기간: 12/01 12/04 12/06"] {
+            precondition(ImportParser.draft(from: value, reference: visit).deadline == nil, value)
+        }
+
+        var item = Campaign()
+        precondition(item.dateNotice == "마감, 방문 예정일이 필요합니다")
+        item.noDeadline = true
+        precondition(item.pending && item.dateNotice == "방문 예정일이 필요합니다")
+        item.noDeadline = nil
+        item.visit = visit
+        item.time = visit
+        item.deadline = deadline
+        precondition(item.visitCompletionTime == visit)
+        item.time = nil
+        precondition(item.visitCompletionTime == deadline)
+        item.time = visit
+        let oldRecord = try! JSONEncoder().encode(item)
+        let restored = try! JSONDecoder().decode(Campaign.self, from: oldRecord)
+        precondition(restored.noDeadline == nil && restored.visitCompleted == nil)
+        item.visitCompleted = visit
+        precondition(item.activeVisit == nil && item.reminderDate == nil && item.deadline == deadline)
+        let completed = try! JSONDecoder().decode(Campaign.self, from: JSONEncoder().encode(item))
+        precondition(completed.visitCompleted == visit)
+        print("iOS booking, OCR deadline, and visit completion checks passed")
+    }
+}
