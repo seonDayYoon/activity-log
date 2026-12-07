@@ -20,6 +20,16 @@ final class PopupStyle {
         if (titleId != 0 && dialog.findViewById(titleId) instanceof TextView) {
             title(dialog.findViewById(titleId));
         }
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) {
+            CharSequence original = message.getText();
+            if (original != null) {
+                String arranged = sentences(original.toString());
+                if (!arranged.contentEquals(original)) message.setText(arranged);
+            }
+            message.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY);
+            message.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        }
         for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
             Button action = dialog.getButton(which);
             if (action == null || action.getVisibility() != android.view.View.VISIBLE) continue;
@@ -27,6 +37,10 @@ final class PopupStyle {
                 && !"취소".contentEquals(action.getText());
             button(action, primary, dark, true);
         }
+    }
+
+    static String sentences(String message) {
+        return message.replaceAll("(?<=[.!?])[ \\t]+(?=[가-힣])", "\n");
     }
 
     static void title(TextView title) {

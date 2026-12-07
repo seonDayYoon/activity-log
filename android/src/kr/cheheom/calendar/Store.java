@@ -9,6 +9,7 @@ import java.time.*;
 import java.util.*;
 
 final class Store {
+    static LocalDate supermembersDeadline(LocalDate visit) { return visit.plusDays(7); }
     static final String CONSENT = "consent";
     static final String ASKED = "asked";
     static final String KAKAO = "com.kakao.talk";
@@ -105,6 +106,8 @@ final class Store {
         MembershipCapture.Reservation reservation = MembershipCapture.Reservation.UNKNOWN;
         String date = "";
         String deadline = "";
+        boolean noDeadline;
+        boolean visitCompleted;
         final Set<String> completedDeadlines = new LinkedHashSet<>();
         String time = "";
         String place = "";
@@ -125,6 +128,8 @@ final class Store {
                 .put("title", title).put("region", region).put("fulfillment", fulfillment.name())
                 .put("reservation", reservation.name())
                 .put("date", date).put("deadline", deadline).put("time", time).put("place", place)
+                .put("noDeadline", noDeadline)
+                .put("visitCompleted", visitCompleted)
                 .put("completedDeadlines", new JSONArray(completedDeadlines))
                 .put("latitude", latitude).put("longitude", longitude)
                 .put("note", note).put("image", image).put("source", source).put("platform", platform)
@@ -141,6 +146,8 @@ final class Store {
             item.fulfillment = Fulfillment.fromCode(json.optString("fulfillment"));
             item.date = json.optString("date");
             item.deadline = json.optString("deadline");
+            item.noDeadline = json.optBoolean("noDeadline");
+            item.visitCompleted = json.optBoolean("visitCompleted");
             JSONArray completed = json.optJSONArray("completedDeadlines");
             if (completed != null) {
                 for (int i = 0; i < completed.length(); i++) item.completedDeadlines.add(completed.optString(i));
@@ -362,7 +369,7 @@ final class Store {
     static boolean overlapsVisit(Item item, Item existing, String replaceId) {
         return !item.id.equals(existing.id) && !existing.id.equals(replaceId)
             && "saved".equals(existing.state) && !isCompleted(existing) && !item.time.isEmpty()
-            && isVisit(item.type) && isVisit(existing.type)
+            && !item.visitCompleted && isVisit(item.type) && hasActiveVisit(existing)
             && item.date.equals(existing.date) && item.time.equals(existing.time);
     }
 
@@ -370,20 +377,57 @@ final class Store {
         return "방문 예정".equals(type) || "예약 확정".equals(type);
     }
 
+    static boolean hasActiveVisit(Item item) {
+        return "saved".equals(item.state) && isVisit(item.type) && !item.date.isEmpty()
+            && !item.visitCompleted && !isCompleted(item);
+    }
+
+    static Instant visitCompletionTime(Item item) {
+        if (!hasActiveVisit(item)) return null;
+        LocalDate date = LocalDate.parse(item.date);
+        return (item.time.isEmpty() ? date.plusDays(1).atStartOfDay(VisitParser.SEOUL)
+            : date.atTime(LocalTime.parse(item.time)).atZone(VisitParser.SEOUL)).toInstant();
+    }
+
+    boolean completeVisit(String id, String date, String time, Instant now) {
+        List<Item> items = all();
+        for (Item item : items) {
+            if (!item.id.equals(id) || !item.date.equals(date) || !item.time.equals(time)) continue;
+            Instant available = visitCompletionTime(item);
+            if (available == null || now.isBefore(available)) return false;
+            item.visitCompleted = true;
+            return write(items);
+        }
+        return false;
+    }
+
     static int countVisitsOn(List<Item> items, LocalDate date) {
         String day = date.toString();
         int count = 0;
         for (Item item : items) {
-            if ("saved".equals(item.state) && isVisit(item.type)
-                && day.equals(item.date) && !isCompleted(item)) count++;
+            if (hasActiveVisit(item) && day.equals(item.date)) count++;
         }
         return count;
     }
 
     static boolean needsVisitDate(Item item) {
         return "saved".equals(item.state) && "리뷰 마감".equals(item.type)
-            && (item.fulfillment.hasVisit() && !activeDeadline(item).isEmpty()
+            && (item.fulfillment.hasVisit() && (item.noDeadline || !activeDeadline(item).isEmpty())
                 || item.date.isEmpty() && CampaignPlatform.lookup(item.platform) == CampaignPlatform.SUPERMEMBERS);
+    }
+
+    static boolean needsInbox(Item item) {
+        return "draft".equals(item.state) || needsVisitDate(item)
+            || ("saved".equals(item.state) && item.noDeadline && item.date.isEmpty());
+    }
+
+    static String captureDateNotice(Item item) {
+        if (!"캡처 분석".equals(item.source) || !"리뷰 마감".equals(item.type)) return "";
+        boolean missingDeadline = item.date.isEmpty() && !item.noDeadline;
+        if (item.fulfillment.hasVisit()) {
+            return missingDeadline ? "마감, 방문 예정일이 필요합니다" : "방문 예정일이 필요합니다";
+        }
+        return missingDeadline ? "마감 예정일이 필요합니다" : "";
     }
 
     static boolean isUpcomingDeadline(LocalDate today, LocalDate deadline) {

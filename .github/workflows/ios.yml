@@ -24,6 +24,11 @@ jobs:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
+      - name: Verify booking and schedule behavior
+        run: |
+          swiftc ExperienceLog/CampaignModel.swift ExperienceLog/BookingTemplate.swift ExperienceLog/ImportParser.swift \
+            Checks/ReleaseChecks.swift -o "$RUNNER_TEMP/experience-log-checks"
+          "$RUNNER_TEMP/experience-log-checks"
       - name: Generate Xcode project
         run: |
           brew install xcodegen

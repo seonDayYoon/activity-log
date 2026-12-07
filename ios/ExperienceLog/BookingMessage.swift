@@ -1,4 +1,5 @@
 import SwiftUI
+import MessageUI
 import UIKit
 
 enum PlatformOptions {
@@ -14,12 +15,14 @@ struct BookingProfileSection: View {
     @AppStorage("bookingName") private var name = ""
     @AppStorage("bookingNickname") private var nickname = ""
     @AppStorage("bookingURL") private var url = ""
+    @AppStorage("bookingInquiry") private var inquiry = ""
     @AppStorage("bookingSaved") private var saved = false
     @State private var expanded = false
     @State private var help = false
     @State private var editName = ""
     @State private var editNickname = ""
     @State private var editURL = ""
+    @State private var editInquiry = ""
 
     var body: some View {
         Section {
@@ -27,12 +30,15 @@ struct BookingProfileSection: View {
                 TextField("이름", text: $editName)
                 TextField("닉네임", text: $editNickname)
                 TextField("내 URL", text: $editURL).keyboardType(.URL).textInputAutocapitalization(.never)
+                TextField("예약 문의 문구", text: $editInquiry, prompt: Text(BookingTemplate.defaultInquiry), axis: .vertical)
+                    .lineLimit(2...5)
             }
             Button(expanded ? "저장" : "재설정") {
                 if expanded {
                     name = editName.trimmingCharacters(in: .whitespacesAndNewlines)
                     nickname = editNickname.trimmingCharacters(in: .whitespacesAndNewlines)
                     url = editURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    inquiry = editInquiry.trimmingCharacters(in: .whitespacesAndNewlines)
                     saved = true
                 }
                 withAnimation(.easeInOut(duration: 0.22)) { expanded.toggle() }
@@ -49,7 +55,7 @@ struct BookingProfileSection: View {
             }
         }
         .onAppear {
-            editName = name; editNickname = nickname; editURL = url
+            editName = name; editNickname = nickname; editURL = url; editInquiry = inquiry
             expanded = !saved
         }
     }
@@ -60,36 +66,166 @@ struct BookingMessageSheet: View {
     @AppStorage("bookingName") private var name = ""
     @AppStorage("bookingNickname") private var nickname = ""
     @AppStorage("bookingURL") private var url = ""
+    @AppStorage("bookingInquiry") private var inquiry = ""
     @AppStorage(PlatformOptions.key) private var options = Data()
     @State private var platform = PlatformOptions.defaults[0]
+    @State private var customPlatform = ""
+    @State private var directEntry = false
+    @State private var people = 2
+    @State private var visit = BookingTemplate.halfHour(Date())
+    @State private var editingVisit = false
+    @State private var candidateVisit = Date()
+    @State private var draft = ""
     @State private var copied = false
+    @State private var phone = ""
+    @State private var compose: SMSDraft?
+    @State private var smsNotice: String?
+    @State private var hour = 0
+    @State private var minute = 0
 
-    private func message(at now: Date) -> String {
-        let minute = Dates.calendar.component(.minute, from: now)
-        let slot = Dates.calendar.dateInterval(of: .hour, for: now)?.start ?? now
-        let time = Dates.label(slot, "yyyy년 M월 d일 a h시") + (minute >= 30 ? " 30분" : "")
-        let sender = name.isEmpty ? nickname : nickname.isEmpty ? name : "\(name)(\(nickname))"
-        let intro = sender.isEmpty ? "체험단에 선정되어 예약 문의드립니다." : "체험단에 선정된 \(sender)입니다."
-        return "안녕하세요! \(platform) \(intro)\n\n업체명: \n방문일시: \(time)\n\n위 시간에 방문 가능한가요? 감사합니다!"
-            + (url.isEmpty ? "" : "\n참고 URL: \(url)")
+    private var platformName: String {
+        directEntry ? customPlatform.trimmingCharacters(in: .whitespacesAndNewlines) : platform
+    }
+
+    private var template: BookingTemplate {
+        BookingTemplate(platform: platformName, date: visit, people: people, name: name, nickname: nickname)
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                    .onTapGesture { dismiss() }.accessibilityHidden(true)
+                form
+                    .frame(width: min(geometry.size.width - 32, 560),
+                           height: min(geometry.size.height - 24, 560))
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var form: some View {
         NavigationStack {
             Form {
-                Picker("캠페인 플랫폼", selection: $platform) {
-                    ForEach(PlatformOptions.defaults + PlatformOptions.decode(options), id: \.self) { Text($0).tag($0) }
+                Menu {
+                    ForEach(PlatformOptions.defaults + PlatformOptions.decode(options), id: \.self) { name in
+                        Button(name) { platform = name; directEntry = false }
+                    }
+                    Button("직접 입력") { directEntry = true }
+                } label: {
+                    LabeledContent("캠페인 플랫폼", value: directEntry ? "직접 입력" : platform)
                 }
-                TimelineView(.everyMinute) { timeline in Text(message(at: timeline.date)) }
+                if directEntry { TextField("플랫폼 이름 입력", text: $customPlatform) }
+                TextField("예약 전화번호 (선택)", text: $phone).keyboardType(.phonePad)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading) {
+                        Text("방문 인원").font(.caption).foregroundStyle(.secondary)
+                        Picker("방문 인원", selection: $people) {
+                            ForEach(1...10, id: \.self) { Text("\($0)명").tag($0) }
+                        }.labelsHidden()
+                    }
+                    VStack(alignment: .leading) {
+                        Text("방문 일시").font(.caption).foregroundStyle(.secondary)
+                        Button(Dates.label(visit, "M월 d일 HH:mm")) {
+                            candidateVisit = visit
+                            hour = Dates.calendar.component(.hour, from: visit)
+                            minute = Dates.calendar.component(.minute, from: visit)
+                            editingVisit = true
+                        }.buttonStyle(.bordered)
+                        .accessibilityLabel("방문 날짜 및 시간 선택, " + Dates.label(visit, "M월 d일 HH:mm"))
+                    }
+                    Spacer(minLength: 0)
+                }
+                TextEditor(text: $draft).frame(minHeight: 200).accessibilityLabel("예약 문자 내용")
                 Button(copied ? "복사 완료" : "문자 복사하기") {
-                    UIPasteboard.general.setItems([["public.utf8-plain-text": message(at: Date())]],
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": draft]],
                                                   options: [.localOnly: true])
                     copied = true
+                    let number = phone.filter { !" ()-".contains($0) }
+                    guard !number.isEmpty else { return }
+                    guard number.range(of: #"^\+?[0-9]+$"#, options: .regularExpression) != nil,
+                          MFMessageComposeViewController.canSendText() else {
+                        smsNotice = "문자 작성 화면을 열 수 없습니다.\n복사한 문자를 메시지 앱에 붙여넣어 주세요."
+                        return
+                    }
+                    compose = SMSDraft(number: number, body: draft)
                 }.fontWeight(.semibold)
+                .disabled(platformName.isEmpty || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .navigationTitle("예약 문자 복사").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
-            .onChange(of: platform) { _, _ in copied = false }
+            .onAppear { draft = template.text(url: url, inquiry: inquiry) }
+            .onChange(of: template) { old, new in draft = new.updating(draft, from: old, inquiry: inquiry) }
+            .onChange(of: draft) { _, _ in copied = false }
+            .sheet(isPresented: $editingVisit) {
+                NavigationStack {
+                    Form {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("방문 날짜")
+                            DatePicker("방문 날짜", selection: $candidateVisit, displayedComponents: .date).labelsHidden()
+                            Text("방문 시간")
+                            HStack(spacing: 12) {
+                                Picker("시", selection: $hour) {
+                                    ForEach(0..<24, id: \.self) { Text("\($0)시").tag($0) }
+                                }
+                                Picker("분", selection: $minute) {
+                                    Text("00분").tag(0)
+                                    Text("30분").tag(30)
+                                }
+                            }.pickerStyle(.menu)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .environment(\.timeZone, Dates.zone)
+                    .navigationTitle("방문 날짜 및 시간").navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("닫기") { editingVisit = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("확인") {
+                                visit = Dates.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: candidateVisit)
+                                    ?? BookingTemplate.halfHour(candidateVisit)
+                                editingVisit = false
+                            }
+                        }
+                    }
+                }.presentationDetents([.medium, .large])
+            }
+            .fullScreenCover(item: $compose) { draft in
+                MessageComposer(draft: draft) { compose = nil }.ignoresSafeArea()
+            }
+            .alert("예약 문자", isPresented: Binding(get: { smsNotice != nil }, set: { if !$0 { smsNotice = nil } })) {
+                Button("확인", role: .cancel) {}
+            } message: { Text(smsNotice ?? "") }
         }
+    }
+}
+
+private struct SMSDraft: Identifiable {
+    let id = UUID()
+    let number: String
+    let body: String
+}
+
+private struct MessageComposer: UIViewControllerRepresentable {
+    let draft: SMSDraft
+    let onClose: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onClose: onClose) }
+
+    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
+        let controller = MFMessageComposeViewController()
+        controller.recipients = [draft.number]
+        controller.body = draft.body
+        controller.messageComposeDelegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
+        let onClose: () -> Void
+        init(onClose: @escaping () -> Void) { self.onClose = onClose }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController,
+                                          didFinishWith result: MessageComposeResult) { onClose() }
     }
 }

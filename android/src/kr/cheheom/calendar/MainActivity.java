@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
     private int pendingFulfillment;
     private boolean showCompleted;
     private boolean editing;
+    private boolean savingRemoval;
     private boolean scrollToDeadlines;
     private SwipeRow activeSwipeRow;
     private final android.os.Handler calendarClock = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -71,7 +72,7 @@ public final class MainActivity extends Activity {
         }
     };
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener changes =
-        (preferences, key) -> { if ("items".equals(key) && !editing && "inbox".equals(screen)) show(); };
+        (preferences, key) -> { if ("items".equals(key) && !editing && !savingRemoval && "inbox".equals(screen)) show(); };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -214,9 +215,9 @@ public final class MainActivity extends Activity {
             return;
         }
         boolean hasSource = Arrays.stream(Store.PACKAGES).anyMatch(pkg ->
-            store.prefs().getBoolean(pkg, false) && (!Store.KAKAO.equals(pkg) || !store.kakaoChannels().isEmpty()));
+            CampaignListener.sourceEnabled(pkg) && store.prefs().getBoolean(pkg, false));
         if (!hasSource) {
-            toast("알림 출처를 켜 주세요. 카카오톡은 채팅방 이름도 등록해야 합니다.");
+            toast("알림 출처를 켜 주세요.");
             return;
         }
         int added = CampaignListener.importActiveNotifications();
@@ -439,13 +440,13 @@ public final class MainActivity extends Activity {
         NavigableMap<LocalDate, Integer> dueSoon = new TreeMap<>();
         for (Store.Item item : items) {
             if (!"saved".equals(item.state) || Store.isCompleted(item)) continue;
-            if (Store.isVisit(item.type) && !item.date.isEmpty()) {
+            if (Store.hasActiveVisit(item)) {
                 counts.merge(item.date, 1, Integer::sum);
                 visitDays.add(item.date);
             }
             String deadline = deadlineDate(item);
             if ((!deadline.isEmpty() && YearMonth.from(LocalDate.parse(deadline)).equals(month))
-                || Store.isVisit(item.type) && item.date.startsWith(month.toString() + "-")) activeCount++;
+                || Store.hasActiveVisit(item) && item.date.startsWith(month.toString() + "-")) activeCount++;
             if (!deadline.isEmpty()) {
                 counts.merge(deadline, 1, Integer::sum);
                 deadlineDays.add(deadline);
@@ -579,7 +580,7 @@ public final class MainActivity extends Activity {
         String activeDay = selected.toString();
         for (Store.Item item : items) {
             if (!"saved".equals(item.state) || Store.isCompleted(item)) continue;
-            if (Store.isVisit(item.type) && activeDay.equals(item.date)) daily.add(item);
+            if (Store.hasActiveVisit(item) && activeDay.equals(item.date)) daily.add(item);
             if (activeDay.equals(deadlineDate(item))) deadlines.add(item);
         }
         daily.sort(Comparator.comparing(item -> item.time));
@@ -729,7 +730,7 @@ public final class MainActivity extends Activity {
             }
             VisitReminder.cancel(this, item.id);
             toast("완료목록에 추가했습니다.");
-            show();
+            animateListRemoval(card);
         });
         complete.setContentDescription(title + " 완료");
         LinearLayout.LayoutParams completeLayout = new LinearLayout.LayoutParams(-2, -2);
@@ -773,17 +774,28 @@ public final class MainActivity extends Activity {
         month = month.plusMonths(delta);
         LocalDate today = LocalDate.now(VisitParser.SEOUL);
         selected = YearMonth.from(today).equals(month) ? today : month.atDay(1);
-        show();
+        refreshSwipedCalendar();
     }
 
     private void moveDay(int delta) {
-        ScrollView previousScroll = (ScrollView) content.getParent();
-        int scrollY = previousScroll.getScrollY();
         selected = selected.plusDays(delta);
         month = YearMonth.from(selected);
-        show();
-        ScrollView updatedScroll = (ScrollView) content.getParent();
-        updatedScroll.post(() -> updatedScroll.scrollTo(0, scrollY));
+        refreshSwipedCalendar();
+    }
+
+    private void refreshSwipedCalendar() {
+        ScrollView scroll = (ScrollView) content.getParent();
+        int scrollY = scroll.getScrollY();
+        activeSwipeRow = null;
+        content.removeAllViews();
+        calendar();
+        scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                scroll.scrollTo(0, scrollY);
+                return true;
+            }
+        });
     }
 
     private final class HorizontalSwipeLayout extends LinearLayout {
@@ -839,7 +851,7 @@ public final class MainActivity extends Activity {
 
     private void inbox() {
         List<Store.Item> pending = store.all();
-        pending.removeIf(item -> !"draft".equals(item.state) && !Store.needsVisitDate(item));
+        pending.removeIf(item -> !Store.needsInbox(item));
         if (!showCompleted && pendingFulfillment != 0) {
             Store.Fulfillment mode = Store.Fulfillment.values()[pendingFulfillment - 1];
             pending.removeIf(item -> item.fulfillment != mode);
@@ -966,7 +978,7 @@ public final class MainActivity extends Activity {
         }
         int number = 1;
         for (Completion item : completed) {
-            LinearLayout entry = swipeCard(() -> confirmCompletionDelete(item));
+            LinearLayout entry = swipeCard(card -> confirmCompletionDelete(item, card));
             label(entry, number++ + ". " + item.title, 17, INK, false)
                 .setTypeface(getResources().getFont(R.font.pretendard_semibold));
             label(entry, item.fulfillment + "  ·  " + item.platform, 14, MUTED, false);
@@ -990,9 +1002,9 @@ public final class MainActivity extends Activity {
         content.addView(state, new LinearLayout.LayoutParams(-1, -2, 1));
     }
 
-    private void confirmCompletionDelete(Completion item) {
-        showDeleteConfirmation("삭제하시겠습니까?", "완료목록과 새로 내보내는 파일에서 이 기록을 삭제합니다.", () -> {
-                if (store.discardCompletion(item)) show();
+    private void confirmCompletionDelete(Completion item, View card) {
+        showDeleteConfirmation("삭제하시겠습니까?", "완료목록과 새로 내보내는 파일에서 이 기록을 삭제합니다.", false, () -> {
+                if (store.discardCompletion(item)) animateListRemoval(card);
                 else toast("완료 기록을 삭제할 수 없습니다.");
         });
     }
@@ -1090,12 +1102,15 @@ public final class MainActivity extends Activity {
                 + (item.time.isEmpty() ? "" : " " + item.time), 14, MUTED, false);
         }
         String deadline = "리뷰 마감".equals(item.type) ? item.date : item.deadline;
-        if (missingVisit || (draft && (!deadline.isEmpty() || "리뷰 마감".equals(item.type)))) {
-            label(area, "캠페인 마감일  ·  " + (deadline.isEmpty() ? "날짜 확인 필요" : deadline), 14, MUTED, false);
+        if (missingVisit || item.noDeadline || (draft && (!deadline.isEmpty() || "리뷰 마감".equals(item.type)))) {
+            label(area, "캠페인 마감일  ·  " + (item.noDeadline ? "없음" : deadline.isEmpty() ? "날짜 확인 필요" : deadline),
+                14, MUTED, false);
         }
-        if (item.fulfillment.hasVisit()
-            && (missingVisit || ("캡처 분석".equals(item.source) && "리뷰 마감".equals(item.type)))) {
-            label(area, "방문예정일이 필요합니다", 14, 0xffa12834, true);
+        String dateNotice = Store.captureDateNotice(item);
+        if (!dateNotice.isEmpty()) {
+            label(area, dateNotice, 14, 0xffa12834, true);
+        } else if (item.fulfillment.hasVisit() && missingVisit) {
+            label(area, "방문 예정일이 필요합니다", 14, 0xffa12834, true);
         }
         if (!item.region.isEmpty()) label(area, item.region, 14, MUTED, false);
         if (canOpenMap && !item.latitude.isEmpty() && !item.longitude.isEmpty()) {
@@ -1107,8 +1122,80 @@ public final class MainActivity extends Activity {
         actionLayout.topMargin = dp(12);
         area.addView(actions, actionLayout);
         Button editButton = button(draft ? "검토하기" : "일정 편집", draft, () -> edit(item));
-        actions.addView(editButton, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-        attachSwipeCard(new SwipeRow(area, () -> confirmDelete(item), actions, editButton), area);
+        LinearLayout buttons = new LinearLayout(this);
+        actions.addView(buttons, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        buttons.addView(editButton, new LinearLayout.LayoutParams(0, -2, 1));
+        SwipeRow card = new SwipeRow(area, target -> confirmDelete(item, target), actions, buttons);
+        if (calendarCard) addVisitCompletionButton(buttons, card, item);
+        attachSwipeCard(card, area);
+    }
+
+    private void addVisitCompletionButton(LinearLayout buttons, View card, Store.Item item) {
+        Instant available = Store.visitCompletionTime(item);
+        if (available == null) return;
+        Button complete = button("방문 완료", true, () -> {
+            if (!store.completeVisit(item.id, item.date, item.time, Instant.now())) {
+                toast("방문 완료 상태를 저장할 수 없습니다.");
+                return;
+            }
+            VisitReminder.cancel(this, item.id);
+            animateListRemoval(card);
+        });
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
+        layout.setMarginStart(dp(8));
+        buttons.addView(complete, layout);
+        long delay = Duration.between(Instant.now(), available).toMillis();
+        if (delay <= 0) return;
+        complete.setVisibility(View.GONE);
+        Runnable reveal = () -> complete.setVisibility(View.VISIBLE);
+        complete.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                view.postDelayed(reveal, Math.max(0, Duration.between(Instant.now(), available).toMillis() + 1));
+            }
+            @Override public void onViewDetachedFromWindow(View view) { view.removeCallbacks(reveal); }
+        });
+    }
+
+    private void animateListRemoval(View card) {
+        card.setEnabled(false);
+        jellyOut(card, true, () -> {
+            if (!card.isAttachedToWindow()) return;
+            ScrollView previous = (ScrollView) content.getParent();
+            int position = previous.getScrollY();
+            show();
+            ScrollView current = (ScrollView) content.getParent();
+            current.post(() -> current.scrollTo(0, position));
+        });
+    }
+
+    private void jellyOut(View view, boolean collapse, Runnable finished) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !view.isAttachedToWindow()
+            || view.getHeight() == 0) {
+            finished.run();
+            return;
+        }
+        int height = view.getHeight();
+        view.animate().scaleX(1.035f).scaleY(0.93f).setDuration(85)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(() -> {
+                android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                exit.setDuration(240);
+                exit.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                exit.addUpdateListener(animation -> {
+                    float progress = (float) animation.getAnimatedValue();
+                    view.setScaleX(1.035f - 0.18f * progress);
+                    view.setScaleY(0.93f - 0.35f * progress);
+                    view.setAlpha(1f - progress);
+                    if (collapse) {
+                        ViewGroup.LayoutParams params = view.getLayoutParams();
+                        params.height = Math.round(height * (1f - progress));
+                        view.setLayoutParams(params);
+                    }
+                });
+                exit.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator animation) { finished.run(); }
+                });
+                exit.start();
+            }).start();
     }
 
     private void addFulfillmentChip(LinearLayout header, Store.Fulfillment mode) {
@@ -1137,7 +1224,7 @@ public final class MainActivity extends Activity {
         return chip;
     }
 
-    private LinearLayout swipeCard(Runnable onDelete) {
+    private LinearLayout swipeCard(java.util.function.Consumer<View> onDelete) {
         LinearLayout area = swipeCardBody();
         attachSwipeCard(new SwipeRow(area, onDelete, null, null), area);
         return area;
@@ -1170,7 +1257,7 @@ public final class MainActivity extends Activity {
 
     private final class SwipeRow extends FrameLayout {
         private final ImageButton delete;
-        private final Button editButton;
+        private final View editButton;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
         private final int revealWidth = dp(64);
         private float downX;
@@ -1180,7 +1267,7 @@ public final class MainActivity extends Activity {
         private boolean vertical;
         private boolean open;
 
-        SwipeRow(View card, Runnable onDelete, FrameLayout inlineActions, Button editButton) {
+        SwipeRow(View card, java.util.function.Consumer<View> onDelete, FrameLayout inlineActions, View editButton) {
             super(MainActivity.this);
             this.editButton = editButton;
             setClickable(true);
@@ -1189,7 +1276,7 @@ public final class MainActivity extends Activity {
             delete.setImageResource(R.drawable.ic_trash);
             delete.setColorFilter(WHITE);
             delete.setContentDescription("삭제");
-            delete.setOnClickListener(view -> onDelete.run());
+            delete.setOnClickListener(view -> onDelete.accept(this));
             delete.setStateListAnimator(null);
             GradientDrawable droplet = shape(0xffae4a51);
             float round = dp(26);
@@ -1218,7 +1305,7 @@ public final class MainActivity extends Activity {
                     if (action != android.view.accessibility.AccessibilityNodeInfo.ACTION_DISMISS) {
                         return super.performAccessibilityAction(host, action, args);
                     }
-                    onDelete.run();
+                    onDelete.accept(SwipeRow.this);
                     return true;
                 }
             });
@@ -1315,21 +1402,32 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void confirmDelete(Store.Item item) {
+    private void confirmDelete(Store.Item item, View card) {
         boolean visit = "saved".equals(item.state) && Store.isVisit(item.type);
         String message = visit && !item.deadline.isEmpty() ? "방문 일정과 연결된 캠페인 마감일을 함께 삭제합니다."
             : "이 일정을 목록에서 삭제합니다.";
-        showDeleteConfirmation("삭제하시겠습니까?", message, () -> {
-            if (store.discard(item)) {
+        showDeleteConfirmation("삭제하시겠습니까?", message, false, () -> {
+            boolean discarded;
+            savingRemoval = true;
+            try {
+                discarded = store.discard(item);
+            } finally {
+                savingRemoval = false;
+            }
+            if (discarded) {
                 VisitReminder.cancel(this, item.id);
-                show();
+                animateListRemoval(card);
             } else toast("변경을 저장할 수 없습니다.");
         });
     }
 
     private void showDeleteConfirmation(String title, String message, Runnable onDelete) {
+        showDeleteConfirmation(title, message, true, onDelete);
+    }
+
+    private void showDeleteConfirmation(String title, String message, boolean animateDialog, Runnable onDelete) {
         LinearLayout body = dialogBody();
-        label(body, message, 16, INK, false);
+        label(body, PopupStyle.sentences(message), 16, INK, false);
         LinearLayout footer = row(body);
         footer.setPadding(0, dp(16), 0, dp(8));
         Button cancel = button("취소", false, () -> {});
@@ -1343,8 +1441,18 @@ public final class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(scroll(body)).create();
         cancel.setOnClickListener(view -> dialog.dismiss());
         delete.setOnClickListener(view -> {
-            dialog.dismiss();
-            onDelete.run();
+            delete.setEnabled(false);
+            cancel.setEnabled(false);
+            Runnable confirm = () -> {
+                dialog.dismiss();
+                onDelete.run();
+            };
+            if (animateDialog) {
+                dialog.setCancelable(false);
+                jellyOut(body, false, confirm);
+            } else {
+                confirm.run();
+            }
         });
         showPrivate(dialog);
     }
@@ -1373,7 +1481,7 @@ public final class MainActivity extends Activity {
 
     private void chooseBookingMessagePlatform() {
         CampaignPlatform[] options = Arrays.stream(CampaignPlatform.values())
-            .filter(platform -> platform != CampaignPlatform.NONE && platform != CampaignPlatform.CUSTOM)
+            .filter(platform -> platform != CampaignPlatform.NONE)
             .toArray(CampaignPlatform[]::new);
         String[] labels = Arrays.stream(options).map(platform -> platform.label).toArray(String[]::new);
         LinearLayout area = dialogBody();
@@ -1385,41 +1493,185 @@ public final class MainActivity extends Activity {
         }
         Button platformButton = button(labels[selection[0]] + " ▾", false, () -> {});
         area.addView(platformButton, new LinearLayout.LayoutParams(-1, -2));
-        TextView preview = label(area, bookingPreview(options[selection[0]]), 15, INK, false);
-        preview.setPadding(dp(12), dp(12), dp(12), dp(12));
-        preview.setBackground(shape(0xfff8f5ec));
-        ((LinearLayout.LayoutParams) preview.getLayoutParams()).topMargin = dp(12);
+        EditText customPlatform = field("플랫폼 이름 입력", prefs.getString("booking_custom_platform", ""), 60);
+        customPlatform.setSingleLine(true);
+        area.addView(customPlatform, new LinearLayout.LayoutParams(-1, -2));
+        Runnable updateCustomVisibility = () -> customPlatform.setVisibility(
+            options[selection[0]] == CampaignPlatform.CUSTOM ? View.VISIBLE : View.GONE);
+        updateCustomVisibility.run();
+
+        java.util.function.Supplier<String> platformName = () -> options[selection[0]] == CampaignPlatform.CUSTOM
+            ? customPlatform.getText().toString().trim() : labels[selection[0]];
+        int[] people = {2};
+        LocalDateTime[] visitDateTime = {BookingMessage.halfHour(LocalDateTime.now(VisitParser.SEOUL))};
+        label(area, "예약 전화번호 (선택)", 14, MUTED, true);
+        EditText phone = field("받는 사람 전화번호", "", 32);
+        phone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        phone.setSingleLine(true);
+        area.addView(phone, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout visitRow = row(area);
+        visitRow.setBaselineAligned(false);
+        LinearLayout guestField = column();
+        LinearLayout dateTimeField = column();
+        visitRow.addView(guestField, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams dateTimeLayout = new LinearLayout.LayoutParams(0, -2, 2);
+        dateTimeLayout.setMarginStart(dp(8));
+        visitRow.addView(dateTimeField, dateTimeLayout);
+        label(guestField, "방문 인원", 14, MUTED, true);
+        label(dateTimeField, "방문 일시", 14, MUTED, true);
+        Button guestButton = button(people[0] + "명 ▾", false, () -> {});
+        guestField.addView(guestButton, new LinearLayout.LayoutParams(-1, -2));
+        Button dateTimeButton = button("", false, () -> {});
+        dateTimeButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        dateTimeButton.setSingleLine(false);
+        dateTimeButton.setMaxLines(2);
+        dateTimeField.addView(dateTimeButton, new LinearLayout.LayoutParams(-1, -2));
+        java.time.format.DateTimeFormatter compactDateTime =
+            java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
+        Runnable refreshDateTimeButton = () -> {
+            dateTimeButton.setText(visitDateTime[0].format(compactDateTime));
+            dateTimeButton.setContentDescription("방문 날짜 및 시간 선택, " + BookingMessage.visitLabel(visitDateTime[0]));
+        };
+        refreshDateTimeButton.run();
+
+        java.util.function.Supplier<BookingMessage> template = () -> new BookingMessage(
+            options[selection[0]], platformName.get(), visitDateTime[0], people[0],
+            prefs.getString(BookingMessage.NAME, ""), prefs.getString(BookingMessage.NICKNAME, ""));
+        BookingMessage[] generated = {template.get()};
+        EditText message = new EditText(this);
+        message.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        message.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        message.setHint("예약 문자 내용 입력");
+        message.setGravity(Gravity.TOP | Gravity.START);
+        message.setTextSize(15);
+        message.setTextColor(foregroundColor(INK));
+        message.setPadding(dp(12), dp(12), dp(12), dp(12));
+        message.setBackground(shape(0xfff8f5ec));
+        message.setText(generated[0].format(prefs.getString(BookingMessage.URL, ""),
+            prefs.getString(BookingMessage.INQUIRY, "")));
+        LinearLayout.LayoutParams messageLayout = new LinearLayout.LayoutParams(-1, -2);
+        messageLayout.topMargin = dp(12);
+        area.addView(message, messageLayout);
+
+        Runnable refreshMessage = () -> {
+            BookingMessage next = template.get();
+            String draft = message.getText().toString();
+            String updated = next.updateDraft(draft, generated[0], prefs.getString(BookingMessage.INQUIRY, ""));
+            if (!draft.equals(updated)) message.setText(updated);
+            generated[0] = next;
+        };
+        String[] guestOptions = new String[10];
+        for (int i = 0; i < guestOptions.length; i++) guestOptions[i] = (i + 1) + "명";
+        guestButton.setOnClickListener(view -> showPrivate(new AlertDialog.Builder(this).setTitle("방문 인원 선택")
+            .setSingleChoiceItems(guestOptions, people[0] - 1, (dialog, index) -> {
+                people[0] = index + 1;
+                guestButton.setText(guestOptions[index] + " ▾");
+                refreshMessage.run();
+                dialog.dismiss();
+            }).setNegativeButton("닫기", null).create()));
+        dateTimeButton.setOnClickListener(view -> pickBookingVisitDateTime(visitDateTime[0], dateTime -> {
+            visitDateTime[0] = dateTime;
+            refreshDateTimeButton.run();
+            refreshMessage.run();
+        }));
+        customPlatform.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { refreshMessage.run(); }
+        });
         platformButton.setOnClickListener(view -> showPrivate(new AlertDialog.Builder(this)
             .setTitle("캠페인 플랫폼 선택").setSingleChoiceItems(labels, selection[0], (dialog, index) -> {
                 selection[0] = index;
                 platformButton.setText(labels[index] + " ▾");
-                preview.setText(bookingPreview(options[index]));
+                updateCustomVisibility.run();
+                refreshMessage.run();
                 dialog.dismiss();
+                if (options[index] == CampaignPlatform.CUSTOM) customPlatform.requestFocus();
             }).setNegativeButton("닫기", null).create()));
-        AlertDialog sheet = new AlertDialog.Builder(this).setTitle("예약 문자 복사")
-            .setView(scroll(area)).setNegativeButton("닫기", null)
-            .setPositiveButton("문자 복사하기", (dialog, which) -> {
-                CampaignPlatform platform = options[selection[0]];
-                ClipData clip = ClipData.newPlainText("보낼 예약 문자", bookingPreview(platform));
-                if (Build.VERSION.SDK_INT >= 33) {
-                    android.os.PersistableBundle extras = new android.os.PersistableBundle();
-                    extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
-                    clip.getDescription().setExtras(extras);
+        area.setFocusableInTouchMode(true);
+        area.requestFocus();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("예약 문자 복사")
+            .setView(scroll(area)).setNegativeButton("닫기", null).setPositiveButton("문자 복사하기", null).create();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setGravity(Gravity.CENTER);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        showPrivate(dialog);
+        fitBookingPopup(dialog, 440);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            CampaignPlatform platform = options[selection[0]];
+            if (platform == CampaignPlatform.CUSTOM && platformName.get().isEmpty()) {
+                customPlatform.setError("플랫폼 이름을 입력하세요.");
+                customPlatform.requestFocus();
+                return;
+            }
+            String text = message.getText().toString();
+            if (text.trim().isEmpty()) {
+                message.setError("예약 문자 내용을 입력하세요.");
+                message.requestFocus();
+                return;
+            }
+            ClipData clip = ClipData.newPlainText("보낼 예약 문자", text);
+            if (Build.VERSION.SDK_INT >= 33) {
+                android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+            android.content.SharedPreferences.Editor settings = prefs.edit().putString("booking_platform", platform.name());
+            if (platform == CampaignPlatform.CUSTOM) settings.putString("booking_custom_platform", platformName.get());
+            settings.apply();
+            toast("예약 문자를 복사했습니다.");
+            dialog.dismiss();
+            String recipient = phone.getText().toString().replaceAll("[ ()-]", "");
+            if (!recipient.isEmpty()) {
+                if (!recipient.matches("\\+?[0-9]+")) {
+                    toast("전화번호를 확인한 뒤 문자 앱에 붙여넣어 주세요.");
+                    return;
                 }
-                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
-                prefs.edit().putString("booking_platform", platform.name()).apply();
-                toast("예약 문자를 복사했습니다.");
-            }).create();
-        showPrivate(sheet);
-        Window window = sheet.getWindow();
-        if (window != null) window.setGravity(Gravity.BOTTOM);
+                Intent compose = new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", recipient, null))
+                    .putExtra("sms_body", text);
+                try { startActivity(compose); }
+                catch (ActivityNotFoundException unavailable) { toast("문자 작성 앱을 열 수 없습니다. 복사한 문자를 붙여넣어 주세요."); }
+            }
+        });
     }
 
-    private String bookingPreview(CampaignPlatform platform) {
-        android.content.SharedPreferences prefs = store.prefs();
-        return BookingMessage.format(platform, ZonedDateTime.now(VisitParser.SEOUL),
-            prefs.getString(BookingMessage.NAME, ""), prefs.getString(BookingMessage.NICKNAME, ""),
-            prefs.getString(BookingMessage.URL, ""));
+    private void pickBookingVisitDateTime(LocalDateTime initial, java.util.function.Consumer<LocalDateTime> apply) {
+        View pickers = getLayoutInflater().inflate(R.layout.booking_visit_picker, null);
+        DatePicker date = pickers.findViewById(R.id.booking_visit_date);
+        NumberPicker hour = pickers.findViewById(R.id.booking_visit_hour);
+        NumberPicker minute = pickers.findViewById(R.id.booking_visit_minute);
+        date.init(initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth(), null);
+        hour.setMinValue(0);
+        hour.setMaxValue(23);
+        hour.setValue(initial.getHour());
+        minute.setMinValue(0);
+        minute.setMaxValue(1);
+        minute.setDisplayedValues(new String[]{"00", "30"});
+        minute.setValue(initial.getMinute() / 30);
+        hour.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        minute.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("방문 날짜 및 시간")
+            .setView(scroll(pickers)).setNegativeButton("닫기", null)
+            .setPositiveButton("확인", (selected, which) -> {
+                date.clearFocus();
+                apply.accept(LocalDateTime.of(date.getYear(), date.getMonth() + 1, date.getDayOfMonth(),
+                    hour.getValue(), minute.getValue() * 30));
+            }).create();
+        showPrivate(dialog);
+        fitBookingPopup(dialog, 380);
+    }
+
+    private void fitBookingPopup(AlertDialog dialog, int widthDp) {
+        WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
+        android.graphics.Insets edges = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int available = metrics.getBounds().width() - edges.left - edges.right;
+        dialog.getWindow().setLayout(Math.min(dp(widthDp), available), ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private void pickCapture() {
@@ -1582,23 +1834,40 @@ public final class MainActivity extends Activity {
         String originalLatitude = item.latitude;
         String originalLongitude = item.longitude;
         boolean wasDeadlineOnly = "리뷰 마감".equals(item.type);
+        String originalVisitDate = item.date;
+        String originalVisitTime = item.time;
+        boolean originalVisitCompleted = item.visitCompleted;
         String[] value = {wasDeadlineOnly ? "" : item.date, wasDeadlineOnly ? "" : item.time,
             wasDeadlineOnly ? item.date : item.deadline};
-        TextView deadlineLabel = editorLabel(form, "캠페인 마감일");
+        LinearLayout deadlineHeading = row(form);
+        deadlineHeading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView deadlineLabel = editorLabel(deadlineHeading, "캠페인 마감일");
+        deadlineLabel.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        CheckBox noDeadline = new CheckBox(this);
+        noDeadline.setText("마감일 없음");
+        noDeadline.setTextSize(13);
+        noDeadline.setTextColor(foregroundColor(MUTED));
+        noDeadline.setGravity(Gravity.CENTER_VERTICAL);
+        noDeadline.setButtonTintList(null);
+        noDeadline.setButtonDrawable(R.drawable.deadline_checkbox);
+        noDeadline.setPaddingRelative(dp(6), 0, 0, 0);
+        noDeadline.setMinHeight(dp(48));
+        noDeadline.setChecked(item.noDeadline);
+        deadlineHeading.addView(noDeadline, new LinearLayout.LayoutParams(-2, -2));
         Button deadline = outlinedField(value[2].isEmpty() ? "마감일 선택" : value[2]);
         styleDateControl(deadline, R.drawable.ic_form_deadline);
         addOutlinedField(form, deadline);
         TextView deadlineError = fieldError(form, "캠페인 마감일 작성은 필수입니다.");
         updateDeadlineRequirement[0] = () -> {
-            boolean required = platform[0] != CampaignPlatform.SUPERMEMBERS;
+            boolean absent = noDeadline.isChecked();
+            boolean required = !absent && platform[0] != CampaignPlatform.SUPERMEMBERS;
             setRequiredEditorLabel(deadlineLabel, "캠페인 마감일", required);
+            deadline.setEnabled(!absent);
+            deadline.setAlpha(absent ? 0.5f : 1f);
+            deadline.setText(absent ? "마감일 없음" : value[2].isEmpty() ? "마감일 선택" : value[2]);
             if (!required) deadlineError.setVisibility(View.GONE);
         };
         updateDeadlineRequirement[0].run();
-        action(form, "마감일 지우기", false, () -> {
-            value[2] = "";
-            deadline.setText("마감일 선택");
-        });
         LinearLayout visitFields = column();
         form.addView(visitFields, new LinearLayout.LayoutParams(-1, -2));
         editorLabel(visitFields, "방문예정일 및 시간");
@@ -1606,6 +1875,10 @@ public final class MainActivity extends Activity {
         styleDateControl(date, R.drawable.ic_form_deadline);
         addOutlinedField(visitFields, date);
         TextView dateError = fieldError(visitFields, "방문 시간을 저장하려면 방문예정일을 선택하세요.");
+        noDeadline.setOnCheckedChangeListener((view, checked) -> {
+            updateDeadlineRequirement[0].run();
+            dateError.setVisibility(View.GONE);
+        });
         deadline.setOnClickListener(view -> pickDate("캠페인 마감일", value[2],
             fulfillment[0].hasVisit() ? value[0] : "", "", updated -> {
             value[2] = updated;
@@ -1613,9 +1886,16 @@ public final class MainActivity extends Activity {
             deadlineError.setVisibility(View.GONE);
             dateError.setVisibility(View.GONE);
         }));
-        date.setOnClickListener(view -> pickDate("방문예정일", value[0], "", value[2], updated -> {
+        date.setOnClickListener(view -> pickDate("방문예정일", value[0], "",
+            noDeadline.isChecked() || platform[0] == CampaignPlatform.SUPERMEMBERS ? "" : value[2], updated -> {
+            boolean changed = !updated.equals(value[0]);
             value[0] = updated;
             date.setText(updated);
+            if (changed && platform[0] == CampaignPlatform.SUPERMEMBERS) {
+                value[2] = Store.supermembersDeadline(LocalDate.parse(updated)).toString();
+                noDeadline.setChecked(false);
+                updateDeadlineRequirement[0].run();
+            }
             dateError.setVisibility(View.GONE);
         }));
         Button time = outlinedField(timeLabel(value[1]));
@@ -1630,7 +1910,7 @@ public final class MainActivity extends Activity {
             showPrivate(clock);
         });
         addOutlinedField(visitFields, time);
-        action(visitFields, "지우기", false, () -> {
+        action(visitFields, "방문 예정 지우기", false, () -> {
             value[0] = "";
             value[1] = "";
             date.setText("방문예정일 선택");
@@ -1722,7 +2002,16 @@ public final class MainActivity extends Activity {
         removeImage.setOnClickListener(view -> {
             if (!pendingImage[0].equals(originalImage)) ScheduleImage.remove(this, pendingImage[0]);
             pendingImage[0] = "";
-            showAttachment.run();
+            removeImage.setEnabled(false);
+            chooseImage.setEnabled(false);
+            jellyOut(preview, false, () -> {
+                showAttachment.run();
+                preview.setAlpha(1f);
+                preview.setScaleX(1f);
+                preview.setScaleY(1f);
+                removeImage.setEnabled(true);
+                chooseImage.setEnabled(true);
+            });
         });
         ScrollView editorScroll = scroll(page);
         TextView back = monthArrow(false, () -> {});
@@ -1810,20 +2099,22 @@ public final class MainActivity extends Activity {
             boolean samePlace = destination.equals(originalPlace);
             String customName = customPlatform.getText().toString().trim();
             boolean noPlatformName = platform[0] == CampaignPlatform.CUSTOM && customName.isEmpty();
-            boolean noDeadline = value[2].isEmpty() && platform[0] != CampaignPlatform.SUPERMEMBERS;
+            String deadlineDate = noDeadline.isChecked() ? "" : value[2];
+            boolean missingDeadline = deadlineDate.isEmpty() && !noDeadline.isChecked()
+                && platform[0] != CampaignPlatform.SUPERMEMBERS;
             String visitDate = fulfillment[0].hasVisit() ? value[0] : "";
             String visitTime = fulfillment[0].hasVisit() ? value[1] : "";
             boolean noVisitForTime = visitDate.isEmpty() && !visitTime.isEmpty();
-            boolean visitAfterDeadline = !visitDate.isEmpty() && !value[2].isEmpty()
-                && LocalDate.parse(visitDate).isAfter(LocalDate.parse(value[2]));
+            boolean visitAfterDeadline = !visitDate.isEmpty() && !deadlineDate.isEmpty()
+                && LocalDate.parse(visitDate).isAfter(LocalDate.parse(deadlineDate));
             titleError.setVisibility(name.isEmpty() ? View.VISIBLE : View.GONE);
             platformError.setVisibility(noPlatformName ? View.VISIBLE : View.GONE);
-            deadlineError.setVisibility(noDeadline ? View.VISIBLE : View.GONE);
+            deadlineError.setVisibility(missingDeadline ? View.VISIBLE : View.GONE);
             dateError.setText("방문 시간을 저장하려면 방문예정일을 선택하세요.");
             if (visitAfterDeadline) dateError.setText("방문예정일은 캠페인 마감일보다 늦을 수 없습니다.");
             dateError.setVisibility(noVisitForTime || visitAfterDeadline ? View.VISIBLE : View.GONE);
-            if (name.isEmpty() || noPlatformName || noDeadline || noVisitForTime || visitAfterDeadline) {
-                View error = name.isEmpty() ? titleError : noPlatformName ? platformError : noDeadline ? deadlineError : dateError;
+            if (name.isEmpty() || noPlatformName || missingDeadline || noVisitForTime || visitAfterDeadline) {
+                View error = name.isEmpty() ? titleError : noPlatformName ? platformError : missingDeadline ? deadlineError : dateError;
                 editorScroll.post(() -> {
                     android.graphics.Rect target = new android.graphics.Rect(0, 0, error.getWidth(), error.getHeight());
                     page.offsetDescendantRectToMyCoords(error, target);
@@ -1846,9 +2137,12 @@ public final class MainActivity extends Activity {
             item.longitude = samePlace ? originalLongitude : "";
             boolean deadlineOnly = visitDate.isEmpty();
             item.type = deadlineOnly ? "리뷰 마감" : "예약 확정".equals(item.type) ? item.type : "방문 예정";
-            item.date = deadlineOnly ? value[2] : visitDate;
-            item.deadline = deadlineOnly ? "" : value[2];
+            item.date = deadlineOnly ? deadlineDate : visitDate;
+            item.deadline = deadlineOnly ? "" : deadlineDate;
+            item.noDeadline = noDeadline.isChecked();
             item.time = deadlineOnly ? "" : visitTime;
+            item.visitCompleted = originalVisitCompleted && !deadlineOnly
+                && originalVisitDate.equals(visitDate) && originalVisitTime.equals(visitTime);
             if (!"리뷰 마감".equals(item.type) && LocalDate.parse(item.date).isBefore(LocalDate.now(VisitParser.SEOUL))) {
                 showPrivate(new AlertDialog.Builder(this).setTitle("해당일은 이미 지났습니다")
                     .setMessage(item.date + " 일정을 등록할까요?")
@@ -2477,7 +2771,8 @@ public final class MainActivity extends Activity {
         List<Store.Item> conflicts = new ArrayList<>();
         for (Store.Item existing : store.all()) {
             if (existing.id.equals(item.id) || !"saved".equals(existing.state) || Store.isCompleted(existing)
-                || !existing.title.equalsIgnoreCase(item.title) || !existing.type.equals(item.type)) continue;
+                || existing.visitCompleted || !existing.title.equalsIgnoreCase(item.title)
+                || !existing.type.equals(item.type)) continue;
             if (existing.date.equals(item.date) && existing.time.equals(item.time)
                 && existing.place.equalsIgnoreCase(item.place)) {
                 toast("같은 일정이 이미 등록돼 있습니다.");
@@ -2523,7 +2818,7 @@ public final class MainActivity extends Activity {
             selected = LocalDate.parse(item.date);
             month = YearMonth.from(selected);
         }
-        screen = Store.needsVisitDate(item) ? "inbox" : "calendar";
+        screen = Store.needsInbox(item) ? "inbox" : "calendar";
         if ("inbox".equals(screen)) showCompleted = false;
         editor.dismiss();
         toast("inbox".equals(screen) ? "확인대기에 등록했습니다." : "캘린더에 등록했습니다.");
@@ -2635,6 +2930,11 @@ public final class MainActivity extends Activity {
         EditText nickname = bookingProfileField(fields, "닉네임", BookingMessage.NICKNAME, 60);
         EditText url = bookingProfileField(fields, "내 URL", BookingMessage.URL, 500);
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        EditText inquiry = bookingProfileField(fields, "예약 문의 문구", BookingMessage.INQUIRY, 500);
+        inquiry.setSingleLine(false);
+        inquiry.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        inquiry.setMinLines(2);
+        inquiry.setHint(BookingMessage.DEFAULT_INQUIRY);
         label(fields, "저장한 정보는 예약 문자에 자동으로 들어갑니다.", 13, MUTED, false);
         Button save = button(saved ? "재설정" : "저장", true, () -> {});
         LinearLayout.LayoutParams saveLayout = new LinearLayout.LayoutParams(-1, -2);
@@ -2648,7 +2948,8 @@ public final class MainActivity extends Activity {
             }
             prefs.edit().putString(BookingMessage.NAME, profileName.getText().toString().trim())
                 .putString(BookingMessage.NICKNAME, nickname.getText().toString().trim())
-                .putString(BookingMessage.URL, url.getText().toString().trim()).apply();
+                .putString(BookingMessage.URL, url.getText().toString().trim())
+                .putString(BookingMessage.INQUIRY, inquiry.getText().toString().trim()).apply();
             getSystemService(android.view.inputmethod.InputMethodManager.class)
                 .hideSoftInputFromWindow(save.getWindowToken(), 0);
             fields.clearFocus();
@@ -2728,6 +3029,7 @@ public final class MainActivity extends Activity {
         Button channelSettings = button("카카오톡 채널 이름 설정", false, this::editKakaoChannels);
         for (int i = 0; i < Store.PACKAGES.length; i++) {
             String pkg = Store.PACKAGES[i];
+            if (!CampaignListener.sourceEnabled(pkg)) continue;
             Switch toggle = new Switch(this);
             toggle.setText(Store.LABELS[i]);
             toggle.setTextColor(INK);
@@ -2764,7 +3066,8 @@ public final class MainActivity extends Activity {
             }
         }
         kakaoActions.setGravity(Gravity.CENTER_VERTICAL);
-        channelSettings.setVisibility(store.prefs().getBoolean(Store.KAKAO, false) ? View.VISIBLE : View.GONE);
+        channelSettings.setVisibility(CampaignListener.sourceEnabled(Store.KAKAO)
+            && store.prefs().getBoolean(Store.KAKAO, false) ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams kakaoRow = new LinearLayout.LayoutParams(-1, -2);
         kakaoRow.setMargins(0, dp(7), 0, dp(7));
         sources.addView(kakaoActions, kakaoRow);
@@ -2805,7 +3108,7 @@ public final class MainActivity extends Activity {
         pointer.setBackgroundColor(backgroundColor(SURFACE));
         pointer.setRotation(45f);
         TextView bubble = new TextView(this);
-        bubble.setText(message);
+        bubble.setText(PopupStyle.sentences(message));
         bubble.setTextColor(INK);
         bubble.setTextSize(14);
         bubble.setPadding(dp(16), dp(12), dp(16), dp(12));

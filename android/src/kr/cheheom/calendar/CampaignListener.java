@@ -17,6 +17,9 @@ public final class CampaignListener extends NotificationListenerService {
 
     static boolean isConnected() { return active != null; }
 
+    // KakaoTalk capture is paused. Keep its saved preferences and parser for rollback.
+    static boolean sourceEnabled(String packageName) { return !Store.KAKAO.equals(packageName); }
+
     @Override public void onListenerConnected() { active = this; }
     @Override public void onListenerDisconnected() { if (active == this) active = null; }
     @Override public void onDestroy() {
@@ -47,6 +50,7 @@ public final class CampaignListener extends NotificationListenerService {
 
     private int importNotification(StatusBarNotification posted) {
         String pkg = posted.getPackageName();
+        if (!sourceEnabled(pkg)) return 0;
         int sourceIndex = -1;
         for (int i = 0; i < Store.PACKAGES.length; i++) {
             if (Store.PACKAGES[i].equals(pkg)) sourceIndex = i;

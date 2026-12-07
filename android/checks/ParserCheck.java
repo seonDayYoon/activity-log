@@ -7,15 +7,37 @@ import java.util.Objects;
 public final class ParserCheck {
     public static void main(String[] args) throws Exception {
         LocalDate posted = LocalDate.of(2026, 11, 25);
-        String booking = BookingMessage.format(CampaignPlatform.DINNER,
-            java.time.ZonedDateTime.of(2026, 12, 3, 19, 47, 0, 0, VisitParser.SEOUL),
-            "김하늘", "하늘로그", "https://blog.naver.com/example");
+        if (CampaignListener.sourceEnabled(Store.KAKAO) || !CampaignListener.sourceEnabled(Store.PACKAGES[0])) {
+            throw new AssertionError("KakaoTalk intake must remain paused without disabling campaign app notifications");
+        }
+        if (!Store.supermembersDeadline(LocalDate.of(2026, 12, 29)).equals(LocalDate.of(2027, 1, 5))) {
+            throw new AssertionError("Supermembers deadline must cross year boundaries");
+        }
+        java.time.LocalDateTime visit = BookingMessage.halfHour(java.time.LocalDateTime.of(2026, 12, 3, 19, 47));
+        BookingMessage dinner = new BookingMessage(CampaignPlatform.DINNER, CampaignPlatform.DINNER.label, visit,
+            2, "김하늘", "하늘로그");
+        String booking = dinner.format("https://blog.naver.com/example", "");
         VisitParser.Result booked = VisitParser.parse(booking.replace("업체명: ", "업체명: 길동이네"), posted, true);
-        if (!booking.contains("업체명: \n방문일시: 2026년 12월 3일 오후 7시 30분")
+        if (!booking.contains("업체명: \n방문 일시 : 2026년 12월 3일 (목요일) / 오후 7시 30분\n방문인원 : 2명")
             || !LocalDate.of(2026, 12, 3).equals(booked.date) || !LocalTime.of(19, 30).equals(booked.time)
             || booked.platform != CampaignPlatform.DINNER || !"길동이네".equals(booked.title)
-            || !booking.contains("김하늘(하늘로그)") || !booking.endsWith("\n참고 URL: https://blog.naver.com/example")) {
+            || !booking.contains("김하늘(하늘로그)") || !booking.contains(BookingMessage.DEFAULT_INQUIRY)
+            || !booking.endsWith("\n참고 URL: https://blog.naver.com/example")) {
             throw new AssertionError("Reservation copy template must round-trip through text import");
+        }
+        BookingMessage solo = new BookingMessage(CampaignPlatform.SUPERMEMBERS, CampaignPlatform.SUPERMEMBERS.label,
+            visit.plusDays(1), 1, "김하늘", "하늘로그");
+        String customInquiry = "해당 시간에 예약 부탁드립니다.";
+        String editedBooking = dinner.format("", customInquiry).replace("업체명: ", "업체명: 길동이네");
+        String updatedBooking = solo.updateDraft(editedBooking, dinner, customInquiry);
+        if (!updatedBooking.startsWith("안녕하세요.\n슈퍼멤버스")
+            || updatedBooking.contains("체험단에 선정된")
+            || !updatedBooking.contains("(금요일) / 오후 7시 30분\n방문인원 : 1명")
+            || !updatedBooking.contains("업체명: 길동이네")
+            || !updatedBooking.endsWith(BookingMessage.SOLO_INQUIRY)
+            || updatedBooking.contains("1인 방문도 가능한지")
+            || !dinner.updateDraft(updatedBooking, solo, customInquiry).endsWith(customInquiry)) {
+            throw new AssertionError("Reservation controls must preserve edits and apply the selected platform and party");
         }
         Store.Item deadlineOnly = new Store.Item();
         deadlineOnly.state = "saved";
@@ -317,6 +339,23 @@ public final class ParserCheck {
         item.date = "2026-12-03";
         item.type = "방문 예정";
         if (Store.needsVisitDate(item)) throw new AssertionError("Visit date completes the schedule");
+        Store.Item captured = new Store.Item();
+        captured.type = "리뷰 마감";
+        captured.source = "캡처 분석";
+        if (!Store.needsInbox(captured)
+            || !"마감, 방문 예정일이 필요합니다".equals(Store.captureDateNotice(captured))) {
+            throw new AssertionError("Capture without dates needs a combined notice");
+        }
+        captured.state = "saved";
+        captured.noDeadline = true;
+        if (!Store.needsInbox(captured) || !"방문 예정일이 필요합니다".equals(Store.captureDateNotice(captured))
+            || !Store.activeDeadline(captured).isEmpty()) {
+            throw new AssertionError("Explicit absence of a deadline must keep an undated visit visible");
+        }
+        captured.fulfillment = Store.Fulfillment.DELIVERY;
+        if (!Store.needsInbox(captured) || !Store.captureDateNotice(captured).isEmpty()) {
+            throw new AssertionError("Dateless delivery remains visible without a visit notice");
+        }
         System.out.println("Deadline-only inbox checks passed");
     }
 
@@ -371,7 +410,24 @@ public final class ParserCheck {
             || VisitParser.captureDeadline("리뷰 기간: 12/01 ~\n리뷰 등록: 12/05", posted) != null) {
             throw new AssertionError("Review period must take precedence");
         }
-        System.out.println("20 screenshot deadline checks passed");
+        String campaign = "[서울 관악] 우이락 신림점\n캠페인 플랫폼: 디너의여왕\n";
+        for (String review : new String[]{
+            "리뷰\n기간\n26.12.01 ~ 26.12.04",
+            "리뷰 기간\n26.12.01.  26.12.04.",
+            "리뷰 기간 26.12.01 − 26.12.04"
+        }) {
+            CaptureOcr.Result capture = new CaptureOcr.Result(campaign + review, java.util.List.of());
+            String confirmed = CaptureText.withOriginalMarkers(capture.focused, CaptureText.forReview(capture.focused));
+            Store.Item draft = Store.previewCapture(confirmed, posted, true, CampaignPlatform.DINNER);
+            if (draft == null || !expected.toString().equals(draft.date)) {
+                throw new AssertionError("Dinner Queen floating capture deadline: " + review);
+            }
+        }
+        if (VisitParser.captureDeadline("리뷰 기간 12/01 12/04 12/05", posted) != null
+            || VisitParser.captureDeadline("리뷰 기간 날짜 12/01 12/04 참고", posted) != null) {
+            throw new AssertionError("Ambiguous date rows must not become deadlines");
+        }
+        System.out.println("25 screenshot deadline checks passed");
     }
 
     private static void checkSaveRules() {
@@ -402,6 +458,23 @@ public final class ParserCheck {
         if (Store.overlapsVisit(second, first, null)) throw new AssertionError("Different time should remain available");
         second.time = "";
         if (Store.overlapsVisit(second, first, null)) throw new AssertionError("A date-only entry has no time conflict");
+        java.time.Instant visitTime = java.time.Instant.parse("2026-12-02T06:00:00Z");
+        if (!visitTime.equals(Store.visitCompletionTime(first))) {
+            throw new AssertionError("Timed visits become eligible at their Seoul visit time");
+        }
+        first.time = "";
+        if (!java.time.Instant.parse("2026-12-02T15:00:00Z").equals(Store.visitCompletionTime(first))) {
+            throw new AssertionError("Date-only visits become eligible after the Seoul visit day");
+        }
+        first.time = "15:00";
+        first.deadline = "2026-12-04";
+        first.visitCompleted = true;
+        second.time = first.time;
+        if (Store.visitCompletionTime(first) != null || Store.overlapsVisit(second, first, null)
+            || Store.countVisitsOn(java.util.List.of(first), LocalDate.parse(first.date)) != 0
+            || VisitReminder.visitTime(first) != -1 || !first.deadline.equals(Store.activeDeadline(first))) {
+            throw new AssertionError("Completed visits must release the slot and keep their campaign deadline");
+        }
         System.out.println("Schedule conflict and message reuse checks passed");
     }
 
