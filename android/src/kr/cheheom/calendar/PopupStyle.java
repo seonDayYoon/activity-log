@@ -12,10 +12,12 @@ import android.widget.Button;
 import android.widget.TextView;
 
 final class PopupStyle {
-    static void show(AlertDialog dialog, boolean dark) {
+    static void show(AlertDialog dialog, boolean dark, int surface) {
+        Context context = dialog.getContext();
+        dialog.getWindow().setBackgroundDrawable(new InsetDrawable(roundedSurface(context, surface), dp(context, 8)));
+        dialog.getWindow().getDecorView().setClipToOutline(true);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
-        Context context = dialog.getContext();
         int titleId = context.getResources().getIdentifier("alertTitle", "id", "android");
         if (titleId != 0 && dialog.findViewById(titleId) instanceof TextView) {
             title(dialog.findViewById(titleId));
@@ -39,6 +41,13 @@ final class PopupStyle {
         }
     }
 
+    static GradientDrawable roundedSurface(Context context, int color) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(context, 12));
+        return background;
+    }
+
     static String sentences(String message) {
         return message.replaceAll("(?<=[.!?])[ \\t]+(?=[가-힣])", "\n");
     }
@@ -56,9 +65,7 @@ final class PopupStyle {
         action.setMinimumHeight(dp(context, inset ? 56 : 48));
         action.setStateListAnimator(null);
         action.setElevation(0);
-        GradientDrawable surface = new GradientDrawable();
-        surface.setCornerRadius(dp(context, 12));
-        surface.setColor(primary ? 0xff4f6655 : dark ? 0xff3a423c : 0xffe3e5e2);
+        GradientDrawable surface = roundedSurface(context, primary ? 0xff4f6655 : dark ? 0xff3a423c : 0xffe3e5e2);
         RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(primary || dark ? 0x33ffffff : 0x1f27332c),
             surface, null);
         action.setBackground(inset ? new InsetDrawable(ripple, gutter) : ripple);

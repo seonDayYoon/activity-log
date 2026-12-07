@@ -7,25 +7,33 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <DatePicker
+    <LinearLayout
         android:id="@+id/booking_visit_date"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="start"
-        android:calendarViewShown="false"
-        android:datePickerMode="spinner" />
+        android:orientation="vertical" />
 
-    <LinearLayout
-        android:layout_width="wrap_content"
+    <FrameLayout android:id="@+id/booking_time_panel"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical">
-        <NumberPicker android:id="@+id/booking_visit_hour"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:contentDescription="방문 시간 시" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text=":" />
-        <NumberPicker android:id="@+id/booking_visit_minute"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:contentDescription="방문 시간 분" />
-    </LinearLayout>
+        android:layout_marginTop="12dp">
+        <View android:id="@+id/booking_time_highlight"
+            android:layout_width="176dp" android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="center" android:gravity="center">
+            <NumberPicker android:id="@+id/booking_visit_hour"
+                android:layout_width="68dp" android:layout_height="104dp"
+                android:contentDescription="방문 시간 시" />
+            <TextView android:id="@+id/booking_time_separator"
+                android:layout_width="16dp" android:layout_height="wrap_content"
+                android:gravity="center" android:text=":" android:textSize="20sp"
+                android:importantForAccessibility="no" />
+            <NumberPicker android:id="@+id/booking_visit_minute"
+                android:layout_width="68dp" android:layout_height="104dp"
+                android:contentDescription="방문 시간 분" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>

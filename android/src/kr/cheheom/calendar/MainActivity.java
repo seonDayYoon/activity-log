@@ -5,7 +5,6 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -513,9 +512,7 @@ public final class MainActivity extends Activity {
                 boolean todayCell = date.equals(today);
                 boolean hasDeadline = deadlineDays.contains(date.toString());
                 boolean hasVisit = visitDays.contains(date.toString());
-                int dateColor = todayCell ? GREEN : col == 0 ? foregroundColor(0xffc94230) : INK;
-                cell.setTextColor(selectedDay ? WHITE : dateColor);
-                if (todayCell) cell.setTypeface(getResources().getFont(R.font.pretendard_bold));
+                styleCalendarDay(cell, date, today, selectedDay);
                 cell.setContentDescription((todayCell ? "오늘 " : "") + date
                     + (count > 0 ? " 일정 " + count + "건" : "") + (hasDeadline ? ", 마감일 있음" : "")
                     + (hasVisit ? ", 방문예정일 있음" : ""));
@@ -524,11 +521,6 @@ public final class MainActivity extends Activity {
                 cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 marked.setOnClickListener(view -> { selected = date; show(); });
                 int diameter = dp(34);
-                if (selectedDay) {
-                    GradientDrawable circle = shape(todayCell ? 0xffb33e32 : GREEN);
-                    circle.setShape(GradientDrawable.OVAL);
-                    cell.setBackground(circle);
-                }
                 marked.addView(cell, new FrameLayout.LayoutParams(diameter, diameter, Gravity.CENTER));
                 if (hasDeadline || hasVisit) addCalendarDot(marked, hasDeadline, hasVisit);
                 if (count > 1) {
@@ -1642,25 +1634,40 @@ public final class MainActivity extends Activity {
 
     private void pickBookingVisitDateTime(LocalDateTime initial, java.util.function.Consumer<LocalDateTime> apply) {
         View pickers = getLayoutInflater().inflate(R.layout.booking_visit_picker, null);
-        DatePicker date = pickers.findViewById(R.id.booking_visit_date);
+        LinearLayout dateSlot = pickers.findViewById(R.id.booking_visit_date);
+        CalendarDateSelection date = new CalendarDateSelection(initial.toLocalDate(), null, null);
+        dateSlot.addView(date);
         NumberPicker hour = pickers.findViewById(R.id.booking_visit_hour);
         NumberPicker minute = pickers.findViewById(R.id.booking_visit_minute);
-        date.init(initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth(), null);
+        GradientDrawable timePanel = shape(SURFACE);
+        timePanel.setColor(darkPalette ? backgroundColor(SURFACE) : 0xfff7f3eb);
+        timePanel.setCornerRadius(dp(18));
+        pickers.findViewById(R.id.booking_time_panel).setBackground(timePanel);
+        GradientDrawable highlight = shape(WHITE);
+        highlight.setCornerRadius(dp(20));
+        pickers.findViewById(R.id.booking_time_highlight).setBackground(highlight);
+        TextView separator = pickers.findViewById(R.id.booking_time_separator);
+        separator.setTextColor(foregroundColor(INK));
+        PopupStyle.title(separator);
         hour.setMinValue(0);
         hour.setMaxValue(23);
+        hour.setFormatter(value -> String.format(Locale.ROOT, "%02d", value));
         hour.setValue(initial.getHour());
         minute.setMinValue(0);
         minute.setMaxValue(1);
         minute.setDisplayedValues(new String[]{"00", "30"});
         minute.setValue(initial.getMinute() / 30);
-        hour.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        minute.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        for (NumberPicker part : new NumberPicker[]{hour, minute}) {
+            part.setSelectionDividerHeight(0);
+            part.setTextColor(foregroundColor(INK));
+            part.setTextSize(android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, 20, getResources().getDisplayMetrics()));
+            part.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("방문 날짜 및 시간")
             .setView(scroll(pickers)).setNegativeButton("닫기", null)
             .setPositiveButton("확인", (selected, which) -> {
-                date.clearFocus();
-                apply.accept(LocalDateTime.of(date.getYear(), date.getMonth() + 1, date.getDayOfMonth(),
-                    hour.getValue(), minute.getValue() * 30));
+                apply.accept(date.chosen.atTime(hour.getValue(), minute.getValue() * 30));
             }).create();
         showPrivate(dialog);
         fitBookingPopup(dialog, 380);
@@ -1719,12 +1726,9 @@ public final class MainActivity extends Activity {
         AlertDialog loading = new AlertDialog.Builder(this)
             .setView(CaptureLoading.create(this, darkPalette)).setCancelable(false).create();
         Window loadingWindow = loading.getWindow();
-        GradientDrawable loadingSurface = shape(SURFACE);
-        loadingSurface.setCornerRadius(dp(20));
-        loadingWindow.setBackgroundDrawable(loadingSurface);
         loadingWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         loadingWindow.setDimAmount(0.38f);
-        showPrivate(loading);
+        PopupStyle.show(loading, darkPalette, backgroundColor(SURFACE));
         WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
         android.graphics.Insets edges = metrics.getWindowInsets().getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -2052,7 +2056,8 @@ public final class MainActivity extends Activity {
         });
         dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(backgroundColor(WHITE)));
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        showPrivate(dialog);
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
         dialog.getWindow().setLayout(-1, -1);
         editorContent.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -2401,12 +2406,7 @@ public final class MainActivity extends Activity {
         LocalDate initial = existing.isEmpty() ? LocalDate.now(VisitParser.SEOUL) : LocalDate.parse(existing);
         LocalDate min = earliest.isEmpty() ? null : LocalDate.parse(earliest);
         LocalDate max = latest.isEmpty() ? null : LocalDate.parse(latest);
-        DatePicker picker = new DatePicker(new ContextThemeWrapper(this,
-            darkPalette ? R.style.ScheduleDatePickerDark : R.style.ScheduleDatePicker));
-        ZoneId zone = ZoneId.systemDefault();
-        if (min != null) picker.setMinDate((initial.isBefore(min) ? initial : min).atStartOfDay(zone).toInstant().toEpochMilli());
-        if (max != null) picker.setMaxDate((initial.isAfter(max) ? initial : max).atStartOfDay(zone).toInstant().toEpochMilli());
-        picker.init(initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth(), null);
+        CalendarDateSelection picker = new CalendarDateSelection(initial, min, max);
         LinearLayout body = column();
         body.setPadding(dp(12), dp(12), dp(12), dp(8));
         TextView heading = label(body, title, 18, INK, false);
@@ -2432,8 +2432,7 @@ public final class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this).setView(body).create();
         close.setOnClickListener(view -> dialog.dismiss());
         save.setOnClickListener(view -> {
-            picker.clearFocus();
-            LocalDate chosen = LocalDate.of(picker.getYear(), picker.getMonth() + 1, picker.getDayOfMonth());
+            LocalDate chosen = picker.chosen;
             if ((min != null && chosen.isBefore(min)) || (max != null && chosen.isAfter(max))) {
                 error.setText("방문예정일은 캠페인 마감일보다 늦을 수 없습니다.");
                 error.setVisibility(View.VISIBLE);
@@ -2442,9 +2441,6 @@ public final class MainActivity extends Activity {
             apply.accept(chosen.toString());
             dialog.dismiss();
         });
-        GradientDrawable rounded = shape(WHITE);
-        rounded.setCornerRadius(dp(24));
-        dialog.getWindow().setBackgroundDrawable(new InsetDrawable(rounded, dp(10)));
         showPrivate(dialog);
         WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
         android.graphics.Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
@@ -2458,13 +2454,103 @@ public final class MainActivity extends Activity {
         scrollLayout.weight = 0;
         body.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, width - dp(20)), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int height = Math.min(maxHeight, Math.max(dp(620), body.getMeasuredHeight() + dp(32)));
+        int height = Math.min(maxHeight, body.getMeasuredHeight() + dp(32));
         scrollLayout.height = 0;
         scrollLayout.weight = 1;
         dateScroll.setLayoutParams(scrollLayout);
         dateScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         dateScroll.setVerticalScrollBarEnabled(false);
         dialog.getWindow().setLayout(width, height);
+    }
+
+    private void styleCalendarDay(TextView cell, LocalDate date, LocalDate today, boolean selectedDay) {
+        boolean isToday = date.equals(today);
+        int color = isToday ? foregroundColor(GREEN)
+            : date.getDayOfWeek() == DayOfWeek.SUNDAY ? foregroundColor(0xffc94230) : INK;
+        cell.setTextColor(selectedDay ? WHITE : color);
+        if (isToday) cell.setTypeface(getResources().getFont(R.font.pretendard_bold));
+        if (selectedDay) {
+            GradientDrawable circle = shape(isToday ? 0xffb33e32 : GREEN);
+            circle.setShape(GradientDrawable.OVAL);
+            cell.setBackground(circle);
+        }
+    }
+
+    private final class CalendarDateSelection extends LinearLayout {
+        private final LocalDate min;
+        private final LocalDate max;
+        private LocalDate chosen;
+        private YearMonth displayed;
+
+        CalendarDateSelection(LocalDate initial, LocalDate min, LocalDate max) {
+            super(MainActivity.this);
+            this.min = min;
+            this.max = max;
+            chosen = initial;
+            displayed = YearMonth.from(initial);
+            setOrientation(VERTICAL);
+            redraw(null);
+        }
+
+        private void redraw(LocalDate accessibilityFocus) {
+            removeAllViews();
+            LocalDate today = LocalDate.now(VisitParser.SEOUL);
+            LinearLayout header = row(this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView previous = monthArrow(false, () -> move(-1));
+            previous.setContentDescription("이전 달");
+            header.addView(previous, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView caption = label(header, displayed.getYear() + "년 " + displayed.getMonthValue() + "월", 17, INK, false);
+            caption.setGravity(Gravity.CENTER);
+            PopupStyle.title(caption);
+            caption.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            TextView next = monthArrow(true, () -> move(1));
+            next.setContentDescription("다음 달");
+            header.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            LinearLayout weekdays = row(this);
+            for (String day : new String[]{"일", "월", "화", "수", "목", "금", "토"}) {
+                TextView heading = label(weekdays, day, 13, "일".equals(day) ? 0xffc94230 : MUTED, true);
+                heading.setGravity(Gravity.CENTER);
+                heading.setLayoutParams(new LinearLayout.LayoutParams(0, dp(32), 1));
+            }
+            LocalDate first = displayed.atDay(1);
+            int offset = first.getDayOfWeek().getValue() % 7;
+            int rows = (offset + displayed.lengthOfMonth() + 6) / 7;
+            for (int week = 0; week < rows; week++) {
+                LinearLayout dates = row(this);
+                for (int column = 0; column < 7; column++) {
+                    LocalDate date = first.plusDays(week * 7L + column - offset);
+                    FrameLayout slot = new FrameLayout(MainActivity.this);
+                    dates.addView(slot, new LinearLayout.LayoutParams(0, dp(48), 1));
+                    if (!YearMonth.from(date).equals(displayed)) continue;
+                    TextView cell = new TextView(MainActivity.this);
+                    cell.setGravity(Gravity.CENTER);
+                    cell.setIncludeFontPadding(false);
+                    cell.setTextSize(14);
+                    cell.setText(Integer.toString(date.getDayOfMonth()));
+                    cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    boolean selectedDay = chosen.equals(date);
+                    styleCalendarDay(cell, date, today, selectedDay);
+                    slot.addView(cell, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
+                    slot.setContentDescription((date.equals(today) ? "오늘 " : "") + date);
+                    slot.setSelected(selectedDay);
+                    boolean allowed = (min == null || !date.isBefore(min)) && (max == null || !date.isAfter(max));
+                    slot.setEnabled(allowed);
+                    if (allowed) {
+                        slot.setFocusable(true);
+                        slot.setOnClickListener(view -> { chosen = date; redraw(date); });
+                    } else {
+                        slot.setAlpha(0.45f);
+                    }
+                    if (date.equals(accessibilityFocus)) slot.requestFocus();
+                }
+            }
+        }
+
+        private void move(int delta) {
+            displayed = displayed.plusMonths(delta);
+            redraw(null);
+        }
     }
 
     private String timeLabel(String value) {
@@ -3112,7 +3198,7 @@ public final class MainActivity extends Activity {
         bubble.setTextColor(INK);
         bubble.setTextSize(14);
         bubble.setPadding(dp(16), dp(12), dp(16), dp(12));
-        bubble.setBackground(shape(SURFACE));
+        bubble.setBackground(PopupStyle.roundedSurface(this, backgroundColor(SURFACE)));
         bubble.setClickable(true);
         overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View view, int l, int t, int r, int b,
@@ -3412,6 +3498,6 @@ public final class MainActivity extends Activity {
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_SHORT).show(); }
 
     private void showPrivate(AlertDialog dialog) {
-        PopupStyle.show(dialog, darkPalette);
+        PopupStyle.show(dialog, darkPalette, backgroundColor(WHITE));
     }
 }

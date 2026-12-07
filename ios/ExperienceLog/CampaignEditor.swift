@@ -13,6 +13,13 @@ struct CampaignEditor: View {
     @State private var platformName = ""
     @State private var deletingPlatform = false
     @State private var platformWarning = false
+    @State private var editingCalendar: CalendarField?
+    @State private var candidateDate = Date()
+
+    private enum CalendarField: String, Identifiable {
+        case deadline = "마감일", visit = "방문예정일"
+        var id: Self { self }
+    }
 
     init(item: Campaign, onSave: @escaping (Campaign) -> Void) {
         _item = State(initialValue: item)
@@ -82,17 +89,9 @@ struct CampaignEditor: View {
                         .tint(Palette.accent)
                         .accessibilityAddTraits(item.noDeadline == true ? .isSelected : [])
                     }
-                    dateField(item.noDeadline == true ? "마감일 없음" : "마감일", value: $item.deadline, parts: .date)
-                        .disabled(item.noDeadline == true)
+                    calendarField(.deadline, value: item.deadline, disabled: item.noDeadline == true)
                     if item.fulfillment.allowsVisit {
-                        dateField("방문예정일", value: Binding(get: { item.visit }, set: { newDate in
-                            let previous = item.visit
-                            item.visit = newDate
-                            if item.platform == "슈퍼멤버스", let newDate, !Dates.sameDay(previous, newDate) {
-                                item.deadline = Dates.supermembersDeadline(for: newDate)
-                                item.noDeadline = false
-                            }
-                        }), parts: .date, leading: true)
+                        calendarField(.visit, value: item.visit)
                     }
                     if item.fulfillment.allowsVisit && item.visit != nil {
                         dateField("방문 시간", value: $item.time, parts: .hourAndMinute, leading: true)
@@ -106,6 +105,25 @@ struct CampaignEditor: View {
             }
             .navigationTitle(item.draft ? "캠페인 일정 검토" : "캠페인 일정 관리")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $editingCalendar) { field in
+                NavigationStack {
+                    ScrollView {
+                        VisitDateCalendar(selection: $candidateDate, month: candidateDate)
+                            .padding(16)
+                            .frame(maxWidth: 380)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .navigationTitle(field.rawValue).navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("닫기") { editingCalendar = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("확인") { applyDate(field); editingCalendar = nil }
+                        }
+                    }
+                }.presentationDetents([.medium, .large]).presentationCornerRadius(12)
+            }
             .alert("플랫폼 이름을 입력하세요.", isPresented: $platformWarning) { Button("확인", role: .cancel) {} }
             .confirmationDialog("삭제할 옵션 선택", isPresented: $deletingPlatform, titleVisibility: .visible) {
                 ForEach(PlatformOptions.decode(platformData), id: \.self) { name in
@@ -121,6 +139,31 @@ struct CampaignEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("저장", action: save).fontWeight(.semibold) }
+            }
+        }
+    }
+
+    private func calendarField(_ field: CalendarField, value: Date?, disabled: Bool = false) -> some View {
+        Button {
+            candidateDate = value ?? Date()
+            editingCalendar = field
+        } label: {
+            LabeledContent(field.rawValue, value: disabled ? "없음" : value.map {
+                Dates.label($0, "yyyy년 M월 d일")
+            } ?? "선택")
+        }.disabled(disabled)
+    }
+
+    private func applyDate(_ field: CalendarField) {
+        let date = Dates.calendar.startOfDay(for: candidateDate)
+        if field == .deadline {
+            item.deadline = date
+        } else {
+            let changed = !Dates.sameDay(item.visit, date)
+            item.visit = date
+            if changed && item.platform == "슈퍼멤버스" {
+                item.deadline = Dates.supermembersDeadline(for: date)
+                item.noDeadline = false
             }
         }
     }

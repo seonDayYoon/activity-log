@@ -56,8 +56,8 @@ androidComponents {
     onVariants(selector().withBuildType('release')) { variant ->
         variant.applicationId.set('com.experience_log')
         variant.outputs.each { output ->
-            output.versionCode.set(112)
-            output.versionName.set('0.1.111')
+            output.versionCode.set(116)
+            output.versionName.set('0.1.115')
         }
     }
 }
