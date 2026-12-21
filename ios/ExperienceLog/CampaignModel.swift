@@ -24,6 +24,20 @@ struct Campaign: Identifiable, Codable {
 
     var pending: Bool { completed == nil && (draft || visit == nil && (fulfillment.allowsVisit || deadline == nil)) }
 
+    // Older versions left visits without a deadline outside every list.
+    var reconciled: Campaign {
+        var result = self
+        if !draft, fulfillment.allowsVisit, deadline == nil, completed == nil {
+            result.completed = visitCompleted
+        }
+        return result
+    }
+
+    mutating func undoCompletion() {
+        completed = nil
+        if deadline == nil { visitCompleted = nil }
+    }
+
     var activeVisit: Date? {
         guard !draft, completed == nil, visitCompleted == nil, fulfillment.allowsVisit else { return nil }
         return visit
@@ -73,5 +87,37 @@ enum Dates {
 
     static func sameDay(_ lhs: Date?, _ rhs: Date) -> Bool {
         lhs.map { calendar.isDate($0, inSameDayAs: rhs) } ?? false
+    }
+}
+
+struct CampaignFile {
+    let url: URL
+    private(set) var ready = false
+
+    init(url: URL) { self.url = url }
+
+    mutating func load() throws -> [Campaign] {
+        ready = false
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            ready = true
+            return []
+        }
+        let items = try JSONDecoder().decode([Campaign].self, from: data)
+        ready = true
+        return items.map(\.reconciled)
+    }
+
+    func write(_ items: [Campaign]) throws {
+        guard ready else { throw CocoaError(.fileReadUnknown) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        var options: Data.WritingOptions = [.atomic]
+        #if os(iOS)
+        options.insert(.completeFileProtection)
+        #endif
+        try JSONEncoder().encode(items).write(to: url, options: options)
     }
 }

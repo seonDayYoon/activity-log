@@ -35,21 +35,20 @@ enum Palette {
 @MainActor final class CampaignStore: ObservableObject {
     @Published private(set) var items: [Campaign] = []
     @Published var error: String?
-    private let file: URL
+    private var file = CampaignFile(url: URL.applicationSupportDirectory.appending(path: "campaigns.json"))
+    private static let readError = "기존 일정을 읽지 못해 저장을 중단했습니다. 기기 잠금을 해제한 뒤 앱을 다시 실행해 주세요."
     private var processingCaptures = false
 
     init() {
-        file = URL.applicationSupportDirectory.appending(path: "campaigns.json")
         do {
-            if FileManager.default.fileExists(atPath: file.path) {
-                items = try JSONDecoder().decode([Campaign].self, from: Data(contentsOf: file))
-            }
+            items = try file.load()
         } catch {
-            self.error = "저장된 일정을 읽지 못했습니다."
+            self.error = Self.readError
         }
     }
 
-    func save(_ item: Campaign) -> Bool {
+    func save(_ input: Campaign) -> Bool {
+        let item = input.reconciled
         var updated = items
         if let index = updated.firstIndex(where: { $0.id == item.id }) {
             updated[index] = item
@@ -76,7 +75,7 @@ enum Palette {
     }
 
     func importSharedCaptures() async -> Int {
-        guard !processingCaptures, let queue = try? SharedCapture.directory(),
+        guard file.ready, !processingCaptures, let queue = try? SharedCapture.directory(),
               let files = try? FileManager.default.contentsOfDirectory(at: queue, includingPropertiesForKeys: nil)
         else { return 0 }
         processingCaptures = true
@@ -101,10 +100,12 @@ enum Palette {
     }
 
     private func persist(_ updated: [Campaign]) -> Bool {
+        guard file.ready else {
+            error = Self.readError
+            return false
+        }
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(updated).write(to: file, options: [.atomic, .completeFileProtection])
+            try file.write(updated)
             items = updated
             return true
         } catch {

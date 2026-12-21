@@ -39,7 +39,7 @@ struct CalendarHome: View {
         var title: String {
             switch self {
             case .deadline: "완료하시겠습니까?"
-            case .visit: "방문을 완료하시겠습니까?"
+            case let .visit(item): item.deadline == nil ? "방문을 완료하고 완료목록으로 이동할까요?" : "방문을 완료하시겠습니까?"
             case .restore: "완료를 취소하시겠습니까?"
             }
         }
@@ -466,7 +466,7 @@ struct CalendarHome: View {
             animateRemoval(.inbox(item.id)) {
                 guard var current = store.items.first(where: { $0.id == item.id }),
                       current.completed == item.completed else { return }
-                current.completed = nil
+                current.undoCompletion()
                 _ = store.save(current)
             }
         }

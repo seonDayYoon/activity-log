@@ -49,6 +49,29 @@ struct ReleaseChecks {
         precondition(item.activeVisit == nil && item.reminderDate == nil && item.deadline == deadline)
         let completed = try! JSONDecoder().decode(Campaign.self, from: JSONEncoder().encode(item))
         precondition(completed.visitCompleted == visit)
+        precondition(item.reconciled.completed == nil)
+        item.deadline = nil
+        item.noDeadline = true
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var file = CampaignFile(url: url)
+        let empty = try! file.load()
+        precondition(empty.isEmpty && file.ready)
+        try! file.write([item])
+        var recovered = try! file.load()[0]
+        precondition(recovered.id == item.id && recovered.completed == visit)
+        recovered.undoCompletion()
+        precondition(recovered.reconciled.activeVisit == visit)
+        let broken = Data("[".utf8)
+        try! broken.write(to: url)
+        precondition((try? file.load()) == nil && !file.ready)
+        do {
+            try file.write([])
+            preconditionFailure("Overwrote unreadable data")
+        } catch {
+            let original = try! Data(contentsOf: url)
+            precondition(original == broken)
+        }
         print("iOS booking, OCR deadline, and visit completion checks passed")
     }
 }
