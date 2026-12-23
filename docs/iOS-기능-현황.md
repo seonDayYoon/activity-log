@@ -1,8 +1,8 @@
 # 체험로그 iOS 기능 대조 및 구현 현황
 
-최신 변경에는 달력 날짜 스와이프, SMS 작성 화면 연결, 30분 단위 예약 시간, 슈퍼멤버스 방문일 기준 마감일 자동 입력이 포함된다. [양 플랫폼 QA 기록](activity-log-qa.md)
+0.1.120에서 내일 방문 안내를 목록 하단에서 캘린더 상단으로 옮겼다. Android와 같은 한 줄 배너와 24시간 닫기를 적용했다. [양 플랫폼 QA 기록](activity-log-qa.md)
 
-대조 기준은 Android 0.1.118-s22와 iOS·iPadOS 17 이상 SwiftUI 소스다. 예약 문자와 일정 편집의 달력에 오늘 표시와 월 이동을 적용했다. 예약 문자 시간은 중앙 시·분 휠에서 선택하며 분은 00분과 30분만 제공한다. 앱의 예약 문자 카드와 날짜 선택 모달은 12pt 모서리를 사용한다. iOS 시스템 알림창과 문자 작성 화면은 시스템 스타일을 따른다.
+방문 배너는 Android 0.1.120과 iOS·iPadOS 17 이상에서 대조했다. 나머지 항목은 Android 0.1.118-s22 기준이다. 예약 문자와 일정 편집의 달력에 오늘 표시와 월 이동을 적용했다. 예약 문자 시간은 중앙 시·분 휠에서 선택하며 분은 00분과 30분만 제공한다. 앱의 예약 문자 카드와 날짜 선택 모달은 12pt 모서리를 사용한다. iOS 시스템 알림창과 문자 작성 화면은 시스템 스타일을 따른다.
 
 | 기능 | iOS 적용 방식과 현재 상태 |
 | --- | --- |
@@ -16,6 +16,7 @@
 | 사진 OCR | 사진 선택과 캡처 분석 중 표시를 사용한다. 완료 뒤 원문 보기로 편집 가능한 텍스트를 한 번만 펼친다. 한국어·영어는 Vision이 지원하는 인식 언어로 설정한다. [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) |
 | 다른 앱 화면에서 가져오기 | iOS 공유 확장으로 선택한 캡처 한 장을 보내고 앱에서 확인대기 초안으로 만든다. 공유 메뉴에서 앱이 제공하는 항목과 App Group 서명을 실제 기기에서 검증해야 한다. Android처럼 다른 앱 위에 떠 있는 캡처 버튼은 지원하지 않는다. [Apple 확장 기능](https://developer.apple.com/documentation/technologyoverviews/app-extensions) · [App Groups](https://developer.apple.com/documentation/xcode/configuring-app-groups) |
 | 외부 앱 알림 자동 수집·현재 알림 다시 가져오기 | 일반 iOS 앱이 카카오톡·레뷰 등의 알림함을 읽는 공개 API는 없다. 사용자가 복사한 텍스트나 공유한 캡처로 가져온다. [Apple 알림 센터](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter) |
+| 1일 전 배너 | 종 또는 문구로 내일을 선택한다. × → 24시간 닫기를 확정하면 기기에 만료 시각을 저장한다. 한국 시간 자정과 만료 시각, 앱 복귀 시 표시 대상을 갱신한다. 동작 줄이기 또는 저전력 모드에서 종은 움직이지 않는다. |
 | 자체 방문 알림 | 사용자 권한 승인 후 앱이 등록한 방문 일정의 1시간 전 로컬 알림을 예약한다. 배송·재택에는 방문 리마인더를 예약하지 않는다. |
 | 저장 및 이전 | 일정 및 옵션은 기기에 저장한다. 캡처 공유용 임시 이미지 이외의 원본 이미지 일정 첨부, Android 데이터 가져오기, 기기 간 동기화는 별도 구현이 필요하다. |
 
@@ -28,4 +29,4 @@
 5. 완료일이 서로 다른 월과 연도에 있는 일정으로 조회·정렬을 검증한다. CSV와 PDF를 파일 앱에 저장하고 내용 및 한글 표시를 확인한다.
 6. 알림 거부·허용, 방문시각 수정·삭제, 다크모드, 큰 글꼴에서 주요 흐름을 재검증한다.
 
-[GitHub Actions](https://github.com/seonDayYoon/activity-log/actions/runs/50763217064)에서 iOS 회귀 검사와 시뮬레이터 빌드를 통과했다. 이 변경분의 TestFlight 업로드와 실기기 검증은 아직 진행하지 않았다.
+[GitHub Actions](https://github.com/seonDayYoon/activity-log/actions/runs/51284532614)에서 iOS 0.1.120의 일정 계산과 24시간 닫기 자동 검사, 시뮬레이터용 앱 빌드를 통과했다. 이번 버전의 TestFlight 업로드와 iPhone 실기기 검증은 진행하지 않았다.
