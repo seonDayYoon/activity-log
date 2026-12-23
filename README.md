@@ -9,7 +9,10 @@
 | 구분 | 패키지 | 버전 |
 | --- | --- | --- |
 | Google Play 내부 테스트 | `com.experience_log` | 0.1.118 (119) |
-| S22 로컬 테스트 | `kr.cheheom.calendar` | 0.1.118-s22 (119) |
+| 다음 릴리스 소스 | `com.experience_log` | 0.1.119 (120) |
+| S22 로컬 테스트 | `kr.cheheom.calendar` | 0.1.119-s22 (120) |
+
+120번에서는 완료목록의 휴지통을 제목 줄에서 메인 일정과 같은 하단 버튼 줄로 옮겼다. 왼쪽으로 밀면 완료 취소 버튼만 좁아지고 업체명과 날짜는 고정된다.
 
 Android는 API 30 이상을 지원하며 대상은 API 36이다. JDK 17, Gradle 8.13, Android SDK 36 환경에서 `android` 디렉터리의 `gradle bundleRelease`로 AAB를 빌드한다. Play 업로드용 서명 키와 비밀번호는 저장소 외부에서 관리한다.
 

@@ -970,23 +970,11 @@ public final class MainActivity extends Activity {
         }
         for (Completion item : completed) {
             LinearLayout entry = swipeCardBody();
-            FrameLayout actions = new FrameLayout(this);
-            entry.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout header = new LinearLayout(this);
-            actions.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-            attachSwipeCard(new SwipeRow(entry, target -> confirmCompletionDelete(item, target), actions, header), entry);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = label(header, item.title, 17, INK, false);
+            TextView title = label(entry, item.title, 17, INK, false);
             title.setTypeface(getResources().getFont(R.font.pretendard_semibold));
-            title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            ImageButton restore = new ImageButton(this);
-            restore.setImageResource(R.drawable.ic_completed_undo);
-            restore.setColorFilter(foregroundColor(GREEN));
-            restore.setScaleType(ImageView.ScaleType.CENTER);
-            restore.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x224F6655), null, shape(WHITE)));
-            restore.setContentDescription(item.title + " 완료 취소");
-            restore.setOnClickListener(view -> confirmCompletion("완료를 취소하시겠습니까?", () -> {
+            label(entry, item.fulfillment + "  ·  " + item.platform, 14, MUTED, false);
+            label(entry, "마감일 " + item.deadline + "  ·  완료일 " + item.completedOn, 14, MUTED, false);
+            Button restore = button("완료 취소", false, () -> confirmCompletion("완료를 취소하시겠습니까?", () -> {
                 Store.Item restored = store.restoreCompletion(item);
                 if (restored == null) {
                     toast("원래 일정을 확인할 수 없거나 저장에 실패했습니다.");
@@ -996,9 +984,8 @@ public final class MainActivity extends Activity {
                 toast("일정을 다시 진행 중으로 되돌렸습니다.");
                 animateListRemoval((View) entry.getParent());
             }));
-            header.addView(restore, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            label(entry, item.fulfillment + "  ·  " + item.platform, 14, MUTED, false);
-            label(entry, "마감일 " + item.deadline + "  ·  완료일 " + item.completedOn, 14, MUTED, false);
+            restore.setContentDescription(item.title + " 완료 취소");
+            attachCardActions(entry, restore, target -> confirmCompletionDelete(item, target), null);
         }
     }
 
@@ -1133,16 +1120,21 @@ public final class MainActivity extends Activity {
             action(area, "네이버 지도 길찾기 · 대중교통", false, () -> startRoute(item, "public"));
             action(area, "다른 이동 수단", false, () -> chooseRoute(item));
         }
+        Button editButton = button(draft ? "검토하기" : "일정 편집", draft, () -> edit(item));
+        attachCardActions(area, editButton, target -> confirmDelete(item, target), calendarCard ? item : null);
+    }
+
+    private void attachCardActions(LinearLayout area, Button action,
+            java.util.function.Consumer<View> onDelete, Store.Item visit) {
         FrameLayout actions = new FrameLayout(this);
         LinearLayout.LayoutParams actionLayout = new LinearLayout.LayoutParams(-1, -2);
         actionLayout.topMargin = dp(12);
         area.addView(actions, actionLayout);
-        Button editButton = button(draft ? "검토하기" : "일정 편집", draft, () -> edit(item));
         LinearLayout buttons = new LinearLayout(this);
         actions.addView(buttons, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-        buttons.addView(editButton, new LinearLayout.LayoutParams(0, -2, 1));
-        SwipeRow card = new SwipeRow(area, target -> confirmDelete(item, target), actions, buttons);
-        if (calendarCard) addVisitCompletionButton(buttons, card, item);
+        buttons.addView(action, new LinearLayout.LayoutParams(0, -2, 1));
+        SwipeRow card = new SwipeRow(area, onDelete, actions, buttons);
+        if (visit != null) addVisitCompletionButton(buttons, card, visit);
         attachSwipeCard(card, area);
     }
 
@@ -3387,7 +3379,7 @@ public final class MainActivity extends Activity {
         button.setMinHeight(dp(48));
         button.setStateListAnimator(null);
         button.setElevation(0);
-        boolean paleGreen = "일정 편집".equals(title);
+        boolean paleGreen = "일정 편집".equals(title) || "완료 취소".equals(title);
         GradientDrawable background = shape(paleGreen ? 0xffe8eee5 : primary ? GREEN : GRAY);
         if (paleGreen) {
             background.setStroke(dp(1), 0xff8b9e8c);
