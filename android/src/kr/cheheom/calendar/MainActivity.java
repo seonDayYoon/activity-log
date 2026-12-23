@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private boolean notifyAfterPermission;
     private Store store;
     private LinearLayout content;
+    private FrameLayout tomorrowSlot;
     private FrameLayout screenLayer;
     private DropletActionMenu addMenu;
     private String screen = "calendar";
@@ -57,16 +58,17 @@ public final class MainActivity extends Activity {
     private boolean scrollToDeadlines;
     private SwipeRow activeSwipeRow;
     private final android.os.Handler calendarClock = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable refreshAtMidnight = new Runnable() {
+    private final Runnable refreshCalendar = new Runnable() {
         @Override public void run() {
             if (!editing && "calendar".equals(screen)) show();
-            scheduleMidnightRefresh();
+            scheduleCalendarRefresh();
         }
     };
     private boolean darkPalette;
     private boolean paletteInitialized;
     private final BroadcastReceiver powerChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            scheduleCalendarRefresh();
             if (!editing) show();
         }
     };
@@ -112,12 +114,14 @@ public final class MainActivity extends Activity {
         super.onStart();
         store.prefs().registerOnSharedPreferenceChangeListener(changes);
         IntentFilter power = new IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        power.addAction(Intent.ACTION_TIME_CHANGED);
+        power.addAction(Intent.ACTION_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(powerChanges, power, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(powerChanges, power);
     }
 
     @Override protected void onStop() {
-        calendarClock.removeCallbacks(refreshAtMidnight);
+        calendarClock.removeCallbacks(refreshCalendar);
         if (addMenu != null) { addMenu.dismissImmediately(); addMenu = null; }
         unregisterReceiver(powerChanges);
         store.prefs().unregisterOnSharedPreferenceChangeListener(changes);
@@ -126,16 +130,19 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        scheduleMidnightRefresh();
         VisitReminder.reschedule(this, store);
         if (!editing) show();
+        scheduleCalendarRefresh();
     }
 
-    private void scheduleMidnightRefresh() {
+    private void scheduleCalendarRefresh() {
         ZonedDateTime now = ZonedDateTime.now(VisitParser.SEOUL);
         ZonedDateTime midnight = now.toLocalDate().plusDays(1).atStartOfDay(VisitParser.SEOUL);
-        calendarClock.removeCallbacks(refreshAtMidnight);
-        calendarClock.postDelayed(refreshAtMidnight, Math.max(1, Duration.between(now, midnight).toMillis() + 1));
+        long delay = Duration.between(now, midnight).toMillis();
+        long remaining = store.tomorrowHiddenUntil() - now.toInstant().toEpochMilli();
+        if (remaining > 0) delay = Math.min(delay, remaining);
+        calendarClock.removeCallbacks(refreshCalendar);
+        calendarClock.postDelayed(refreshCalendar, delay + 1);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -336,6 +343,8 @@ public final class MainActivity extends Activity {
         }
         addDivider(root);
 
+        tomorrowSlot = new FrameLayout(this);
+        root.addView(tomorrowSlot, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content = column();
@@ -430,8 +439,7 @@ public final class MainActivity extends Activity {
         List<Store.Item> items = store.all();
         LocalDate today = LocalDate.now(VisitParser.SEOUL);
         Set<String> dismissed = dismissedDeadlines(today);
-        LocalDate tomorrow = today.plusDays(1);
-        int tomorrowVisitCount = Store.countVisitsOn(items, tomorrow);
+        renderTomorrowBanner(items, today);
         Map<String, Integer> counts = new HashMap<>();
         Set<String> deadlineDays = new HashSet<>();
         Set<String> visitDays = new HashSet<>();
@@ -602,13 +610,94 @@ public final class MainActivity extends Activity {
             for (Store.Item item : daily) itemCard(item, true);
         }
         if (daily.isEmpty() && deadlines.isEmpty()) addListEmptyState("등록된 일정이 없습니다");
-        if (tomorrowVisitCount > 0 && !selected.equals(tomorrow)) {
-            LinearLayout tomorrowCard = card(content);
-            tomorrowCard.setBackground(shape(GRAY));
-            TextView nextTitle = label(tomorrowCard, "내일 방문 일정 " + tomorrowVisitCount + "건 대기 중  ›", 17, INK, true);
-            nextTitle.setTypeface(getResources().getFont(R.font.pretendard_semibold));
-            label(tomorrowCard, tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)), 13, MUTED, false);
-            tomorrowCard.setOnClickListener(view -> { selected = tomorrow; month = YearMonth.from(tomorrow); show(); });
+    }
+
+    private void renderTomorrowBanner(List<Store.Item> items, LocalDate today) {
+        tomorrowSlot.removeAllViews();
+        int count = Store.tomorrowBannerCount(items, today, System.currentTimeMillis(), store.tomorrowHiddenUntil());
+        if (count == 0) return;
+        LocalDate tomorrow = today.plusDays(1);
+        LinearLayout banner = new LinearLayout(this);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setBackground(shape(0xffe8eee5));
+        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(-1, -2);
+        layout.setMargins(dp(20), dp(10), dp(20), 0);
+        tomorrowSlot.addView(banner, layout);
+
+        LinearLayout visitLink = new LinearLayout(this);
+        visitLink.setGravity(Gravity.CENTER_VERTICAL);
+        visitLink.setPaddingRelative(dp(14), 0, 0, 0);
+        visitLink.setMinimumHeight(dp(48));
+        banner.addView(visitLink, new LinearLayout.LayoutParams(0, -2, 1));
+        VisitBell bell = new VisitBell(this);
+        bell.setImageResource(R.drawable.ic_visit_bell);
+        bell.setColorFilter(GREEN);
+        bell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        visitLink.addView(bell, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        String date = tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN));
+        String summary = "내일 방문 " + count + "건";
+        TextView link = label(visitLink, summary + "  ·  " + date, 15, INK, false);
+        link.setTypeface(getResources().getFont(R.font.pretendard_semibold));
+        link.setSingleLine(true);
+        link.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        link.setGravity(Gravity.CENTER_VERTICAL);
+        link.setPaddingRelative(dp(8), dp(4), 0, dp(4));
+        link.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        link.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        visitLink.setContentDescription(summary + ", " + date + " 일정 보기");
+        visitLink.setOnClickListener(v -> {
+            selected = tomorrow;
+            month = YearMonth.from(tomorrow);
+            show();
+        });
+
+        ImageButton close = new ImageButton(this);
+        close.setImageResource(R.drawable.ic_visit_close);
+        close.setColorFilter(MUTED);
+        close.setBackground(null);
+        close.setContentDescription("1일 전 알림 닫기");
+        close.setOnClickListener(v -> showPrivate(new AlertDialog.Builder(this)
+            .setTitle("1일 전 알림을 닫을까요?")
+            .setMessage("24시간 동안 알림이 울리지 않습니다. 방문 1시간 전 알림은 그대로 유지됩니다.")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("24시간 닫기", (dialog, which) -> {
+                store.snoozeTomorrowVisits();
+                tomorrowSlot.removeAllViews();
+                scheduleCalendarRefresh();
+            }).create()));
+        banner.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private static final class VisitBell extends ImageView {
+        private final android.animation.ValueAnimator swing = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        private final Runnable ring = this::ring;
+
+        VisitBell(Context context) {
+            super(context);
+            swing.setDuration(840);
+            swing.setInterpolator(new android.view.animation.LinearInterpolator());
+            swing.addUpdateListener(frame -> {
+                float t = frame.getAnimatedFraction();
+                setRotation((float) (-20 * (1 - t) * Math.sin(6 * Math.PI * t)));
+            });
+        }
+
+        private void ring() {
+            if (!isShown() || !android.animation.ValueAnimator.areAnimatorsEnabled()
+                    || getContext().getSystemService(android.os.PowerManager.class).isPowerSaveMode()) return;
+            setPivotX(getWidth() / 2f);
+            setPivotY(getHeight() * 0.13f);
+            if (!swing.isRunning()) swing.start();
+            postDelayed(ring, 5000);
+        }
+
+        @Override public void onVisibilityAggregated(boolean visible) {
+            super.onVisibilityAggregated(visible);
+            removeCallbacks(ring);
+            swing.cancel();
+            setRotation(0f);
+            if (visible) postDelayed(ring, 350);
         }
     }
 

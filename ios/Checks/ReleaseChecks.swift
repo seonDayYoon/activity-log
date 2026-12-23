@@ -2,7 +2,35 @@ import Foundation
 
 @main
 struct ReleaseChecks {
+    static func checkTomorrowVisits() {
+        let now = Dates.calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 14))!
+        let tomorrow = now.addingTimeInterval(86_400)
+        let midnight = Dates.calendar.startOfDay(for: tomorrow)
+        let hiddenUntil = TomorrowVisits.snoozeEnd(from: now)
+        precondition(hiddenUntil == tomorrow.timeIntervalSince1970)
+        let active = Campaign(visit: tomorrow, time: tomorrow)
+        let next = Campaign(visit: tomorrow.addingTimeInterval(86_400))
+        let items = [
+            active, Campaign(fulfillment: .takeout, visit: midnight),
+            Campaign(visit: tomorrow, draft: true), Campaign(visit: tomorrow, completed: now),
+            Campaign(visit: tomorrow, visitCompleted: now), Campaign(deadline: tomorrow),
+            Campaign(fulfillment: .delivery, visit: tomorrow), Campaign(visit: now), next
+        ]
+        let visible = TomorrowVisits(items: items, now: now, hiddenUntil: 0)
+        precondition(visible.count == 2 && visible.tomorrow == midnight && visible.nextUpdate == midnight)
+        precondition(Dates.label(visible.tomorrow, "yyyy-MM-dd") == "2027-01-01")
+        let hidden = TomorrowVisits(items: items, now: now, hiddenUntil: hiddenUntil)
+        precondition(hidden.count == 0 && hidden.nextUpdate == midnight)
+        let afterMidnight = TomorrowVisits(items: items, now: midnight, hiddenUntil: hiddenUntil)
+        precondition(afterMidnight.count == 0 && afterMidnight.nextUpdate == tomorrow)
+        precondition(TomorrowVisits(items: items, now: tomorrow.addingTimeInterval(-1), hiddenUntil: hiddenUntil).count == 0)
+        precondition(TomorrowVisits(items: items, now: tomorrow, hiddenUntil: hiddenUntil).count == 1)
+        precondition(TomorrowVisits(items: [active], now: tomorrow, hiddenUntil: hiddenUntil).count == 0)
+        precondition(active.reminderDate == tomorrow)
+    }
+
     static func main() {
+        checkTomorrowVisits()
         let visit = BookingTemplate.halfHour(Dates.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 19, minute: 47))!)
         precondition(Dates.calendar.component(.minute, from: visit) == 30)
         precondition(Dates.supermembersDeadline(for: visit).map { Dates.label($0, "yyyy-MM-dd") } == "2026-12-10")

@@ -5,7 +5,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.1.120"
     CURRENT_PROJECT_VERSION: "1"
     EXPERIENCE_LOG_BUNDLE_ID: kr.cheheom.calendar.ios
     EXPERIENCE_LOG_APP_GROUP: group.kr.cheheom.calendar.ios

@@ -163,6 +163,7 @@ public final class ParserCheck {
         checkSaveRules();
         checkCaptureDeadlines(posted);
         checkVisitReminder();
+        checkTomorrowBanner();
         checkDeadlineOnlyInbox();
         checkUpcomingDeadlineWindow();
         checkCompletionWorkbook();
@@ -357,6 +358,33 @@ public final class ParserCheck {
             throw new AssertionError("Dateless delivery remains visible without a visit notice");
         }
         System.out.println("Deadline-only inbox checks passed");
+    }
+
+    private static void checkTomorrowBanner() {
+        LocalDate today = LocalDate.of(2026, 12, 31);
+        long now = today.atTime(23, 45).atZone(VisitParser.SEOUL).toInstant().toEpochMilli();
+        long end = Store.tomorrowSnoozeEnd(now);
+        Store.Item first = new Store.Item();
+        first.state = "saved";
+        first.date = today.plusDays(1).toString();
+        Store.Item second = new Store.Item();
+        second.state = "saved";
+        second.date = today.plusDays(2).toString();
+        java.util.List<Store.Item> visits = java.util.List.of(first, second);
+        LocalDate nextDay = today.plusDays(1);
+        if (end != now + 86_400_000L
+            || Store.tomorrowBannerCount(visits, today, now, 0) != 1
+            || Store.tomorrowBannerCount(visits, today, now, end) != 0
+            || Store.tomorrowBannerCount(visits, nextDay, end - 1, end) != 0
+            || Store.tomorrowBannerCount(visits, nextDay, end, end) != 1
+            || Store.tomorrowBannerCount(java.util.List.of(first), nextDay, end, end) != 0) {
+            throw new AssertionError("Tomorrow banner must stay hidden for exactly 24 hours across midnight");
+        }
+        second.visitCompleted = true;
+        if (Store.tomorrowBannerCount(visits, nextDay, end + 1, end) != 0) {
+            throw new AssertionError("Completed visits must not trigger the banner");
+        }
+        System.out.println("Tomorrow banner 24-hour snooze and year rollover checks passed");
     }
 
     private static void checkVisitReminder() {

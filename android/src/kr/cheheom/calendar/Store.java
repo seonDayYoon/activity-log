@@ -12,6 +12,7 @@ final class Store {
     static LocalDate supermembersDeadline(LocalDate visit) { return visit.plusDays(7); }
     static final String CONSENT = "consent";
     static final String ASKED = "asked";
+    private static final String TOMORROW_HIDDEN_UNTIL = "tomorrow_visit_hidden_until";
     static final String KAKAO = "com.kakao.talk";
     private static final String KAKAO_CHANNELS = "kakaoChannels";
     private static final String LEGACY_KAKAO_CHANNEL = "channel";
@@ -29,6 +30,22 @@ final class Store {
     }
 
     SharedPreferences prefs() { return prefs; }
+
+    long tomorrowHiddenUntil() {
+        return prefs.getLong(TOMORROW_HIDDEN_UNTIL, 0L);
+    }
+
+    static long tomorrowSnoozeEnd(long now) {
+        return now + Duration.ofHours(24).toMillis();
+    }
+
+    void snoozeTomorrowVisits() {
+        prefs.edit().putLong(TOMORROW_HIDDEN_UNTIL, tomorrowSnoozeEnd(System.currentTimeMillis())).apply();
+    }
+
+    static int tomorrowBannerCount(List<Item> items, LocalDate today, long now, long hiddenUntil) {
+        return now < hiddenUntil ? 0 : countVisitsOn(items, today.plusDays(1));
+    }
 
     List<String> customPlatforms() {
         List<String> names = new ArrayList<>();

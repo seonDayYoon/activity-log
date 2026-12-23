@@ -65,6 +65,30 @@ struct Campaign: Identifiable, Codable {
     }
 }
 
+struct TomorrowVisits {
+    let tomorrow: Date
+    let count: Int
+    let nextUpdate: Date
+
+    static func snoozeEnd(from now: Date) -> TimeInterval {
+        now.addingTimeInterval(86_400).timeIntervalSince1970
+    }
+
+    init(items: [Campaign], now: Date, hiddenUntil: TimeInterval) {
+        let calendar = Dates.calendar
+        let day = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        tomorrow = day
+        let expiry = Date(timeIntervalSince1970: hiddenUntil)
+        if expiry > now {
+            count = 0
+            nextUpdate = min(expiry, day)
+        } else {
+            count = items.lazy.filter { Dates.sameDay($0.activeVisit, day) }.count
+            nextUpdate = day
+        }
+    }
+}
+
 enum Dates {
     static func supermembersDeadline(for visit: Date) -> Date? {
         calendar.date(byAdding: .day, value: 7, to: calendar.startOfDay(for: visit))

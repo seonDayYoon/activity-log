@@ -111,6 +111,10 @@ struct CalendarHome: View {
                 }.listStyle(.insetGrouped)
                     .contentMargins(.bottom, 20, for: .scrollContent)
             } else {
+                TomorrowVisitBanner(items: store.items) { tomorrow in
+                    selected = tomorrow
+                    month = tomorrow
+                }
                 calendarScroll
             }
             Divider()
@@ -211,14 +215,6 @@ struct CalendarHome: View {
                 if visits.isEmpty { Text("방문 일정이 없습니다.").foregroundStyle(.secondary) }
                 ForEach(visits) { item in
                     jellyRow(visitRow(item), removal: .visit(item.id))
-                }
-                if let tomorrow = Dates.calendar.date(byAdding: .day, value: 1, to: Date()),
-                   !Dates.sameDay(selected, tomorrow) {
-                    let count = active.filter { Dates.sameDay($0.activeVisit, tomorrow) }.count
-                    if count > 0 {
-                        Button("내일 방문 일정 \(count)건 대기 중") { selected = tomorrow; month = tomorrow }
-                            .fontWeight(.semibold)
-                    }
                 }
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }
