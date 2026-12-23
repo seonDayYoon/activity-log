@@ -74,6 +74,8 @@ final class VisitParser {
 
     static LocalDate captureDeadline(String text, LocalDate reference) {
         String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).replace("\r\n", "\n").replace('\r', '\n')
+            .replace('−', '-')
+            .replaceAll("(?m)^(\\h*리뷰)\\h*\\n\\h*기간", "$1 기간")
             .replaceAll("([-~〜–—])\\h*\\n\\h*(?=\\d)", "$1 ")
             .replaceAll("(?<![\\d./-])(\\d{2})([./-])(\\d{1,2})\\2(\\d{1,2})(?!\\d|[./-]\\d)", "20$1$2$3$2$4");
         Matcher labels = DEADLINE.matcher(normalized);
@@ -112,7 +114,10 @@ final class VisitParser {
         if (!dates.find()) return null;
         String startText = dates.group();
         int startEnd = dates.end();
-        if (!dates.find() || !RANGE_SEPARATOR.matcher(field.substring(startEnd, dates.start())).matches()) return null;
+        if (!dates.find()) return null;
+        String separator = field.substring(startEnd, dates.start());
+        if (!RANGE_SEPARATOR.matcher(separator).matches()
+            && !(separator.matches("\\.?\\h+") && field.substring(dates.end()).matches("\\.?\\h*"))) return null;
         String endText = dates.group();
         if (dates.find()) return null;
         LocalDate start = parseSchedule(startText, reference, true).date;

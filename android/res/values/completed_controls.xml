@@ -5,7 +5,6 @@
     <color name="completed_segment">#F5F3ED</color>
     <color name="completed_selected">#FFFFFF</color>
     <color name="completed_summary_stroke">#EDE8DF</color>
-    <color name="completed_report_stroke">#EBE5D8</color>
     <color name="completed_report">#FFFBF3</color>
     <color name="completed_ripple">#244F6655</color>
     <style name="CompletedSegmentText">

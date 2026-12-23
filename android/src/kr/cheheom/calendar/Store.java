@@ -217,12 +217,10 @@ final class Store {
             if (!item.id.equals(id) || !"saved".equals(item.state)) continue;
             String deadline = activeDeadline(item);
             if (deadline.isEmpty() || !deadline.equals(expectedDate)) return false;
-            CampaignPlatform platform = CampaignPlatform.lookup(item.platform);
-            String name = platform == CampaignPlatform.CUSTOM ? item.customPlatform
-                : platform == CampaignPlatform.NONE ? "미지정" : platform.label;
             try {
                 JSONArray completed = new JSONArray(prefs.getString(COMPLETIONS, "[]"));
-                completed.put(new JSONObject().put("platform", name).put("title", item.title)
+                completed.put(new JSONObject().put("itemId", item.id)
+                    .put("platform", completionPlatform(item)).put("title", item.title)
                     .put("fulfillment", item.fulfillment.name())
                     .put("deadline", deadline).put("completedOn", today.toString()));
                 item.completedDeadlines.add(deadline);
@@ -235,6 +233,12 @@ final class Store {
         return false;
     }
 
+    private static String completionPlatform(Item item) {
+        CampaignPlatform platform = CampaignPlatform.lookup(item.platform);
+        return platform == CampaignPlatform.CUSTOM ? item.customPlatform
+            : platform == CampaignPlatform.NONE ? "미지정" : platform.label;
+    }
+
     List<Completion> completions(YearMonth period, boolean annual) {
         List<Completion> matches = new ArrayList<>();
         try {
@@ -244,7 +248,8 @@ final class Store {
                 LocalDate completedOn = LocalDate.parse(row.getString("completedOn"));
                 if (Completion.inPeriod(completedOn, period, annual)) {
                     matches.add(new Completion(row.getString("platform"), row.getString("title"),
-                        LocalDate.parse(row.getString("deadline")), completedOn, i, row.optString("fulfillment")));
+                        LocalDate.parse(row.getString("deadline")), completedOn, i,
+                        row.optString("fulfillment"), row.optString("itemId")));
                 }
             }
         } catch (JSONException invalid) {
@@ -257,15 +262,50 @@ final class Store {
     boolean discardCompletion(Completion item) {
         try {
             JSONArray records = new JSONArray(prefs.getString(COMPLETIONS, "[]"));
-            JSONObject record = records.optJSONObject(item.recordIndex);
-            if (record == null || !item.title.equals(record.optString("title"))
-                || !item.platform.equals(record.optString("platform"))
-                || !item.deadline.toString().equals(record.optString("deadline"))
-                || !item.completedOn.toString().equals(record.optString("completedOn"))) return false;
+            if (!matchesCompletion(records.optJSONObject(item.recordIndex), item)) return false;
             records.remove(item.recordIndex);
             return prefs.edit().putString(COMPLETIONS, records.toString()).commit();
         } catch (JSONException invalid) {
             return false;
+        }
+    }
+
+    private static boolean matchesCompletion(JSONObject record, Completion item) {
+        return record != null && item.itemId.equals(record.optString("itemId"))
+            && item.fulfillmentCode.equals(record.optString("fulfillment"))
+            && item.title.equals(record.optString("title"))
+            && item.platform.equals(record.optString("platform"))
+            && item.deadline.toString().equals(record.optString("deadline"))
+            && item.completedOn.toString().equals(record.optString("completedOn"));
+    }
+
+    Item restoreCompletion(Completion completion) {
+        String deadline = completion.deadline.toString();
+        List<Item> items = all();
+        Item match = null;
+        for (Item item : items) {
+            if (!"saved".equals(item.state) || !item.completedDeadlines.contains(deadline)) continue;
+            if (!completion.itemId.isEmpty()) {
+                if (!completion.itemId.equals(item.id)) continue;
+            } else if (!completion.title.equals(item.title)
+                || !completion.platform.equals(completionPlatform(item))
+                || (!completion.fulfillmentCode.isEmpty() && !completion.fulfillmentCode.equals(item.fulfillment.name()))) {
+                continue;
+            }
+            // Legacy completion records lack an item ID. Leave ambiguous records intact.
+            if (match != null) return null;
+            match = item;
+        }
+        if (match == null) return null;
+        try {
+            JSONArray records = new JSONArray(prefs.getString(COMPLETIONS, "[]"));
+            if (!matchesCompletion(records.optJSONObject(completion.recordIndex), completion)) return null;
+            match.completedDeadlines.remove(deadline);
+            records.remove(completion.recordIndex);
+            return prefs.edit().putString(ITEMS, encodeItems(items).toString())
+                .putString(COMPLETIONS, records.toString()).commit() ? match : null;
+        } catch (JSONException invalid) {
+            return null;
         }
     }
 

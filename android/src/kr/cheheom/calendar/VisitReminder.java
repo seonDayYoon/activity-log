@@ -12,8 +12,7 @@ public final class VisitReminder extends BroadcastReceiver {
     private static final long HOUR = Duration.ofHours(1).toMillis();
 
     static long visitTime(Store.Item item) {
-        if (!"saved".equals(item.state) || Store.isCompleted(item) || !Store.isVisit(item.type)
-            || item.date.isEmpty() || item.time.isEmpty()) return -1;
+        if (!Store.hasActiveVisit(item) || item.time.isEmpty()) return -1;
         return LocalDateTime.of(LocalDate.parse(item.date), LocalTime.parse(item.time))
             .atZone(VisitParser.SEOUL).toInstant().toEpochMilli();
     }

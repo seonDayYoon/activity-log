@@ -11,6 +11,8 @@ final class Completion {
     final LocalDate completedOn;
     final int recordIndex;
     final String fulfillment;
+    final String itemId;
+    final String fulfillmentCode;
     static final String[] METHODS = {"방문", "테이크아웃", "배송", "재택", "미기록"};
 
     Completion(String platform, String title, LocalDate deadline, LocalDate completedOn) {
@@ -19,11 +21,18 @@ final class Completion {
 
     Completion(String platform, String title, LocalDate deadline, LocalDate completedOn,
                int recordIndex, String fulfillmentCode) {
+        this(platform, title, deadline, completedOn, recordIndex, fulfillmentCode, "");
+    }
+
+    Completion(String platform, String title, LocalDate deadline, LocalDate completedOn,
+               int recordIndex, String fulfillmentCode, String itemId) {
         this.platform = platform;
         this.title = title;
         this.deadline = deadline;
         this.completedOn = completedOn;
         this.recordIndex = recordIndex;
+        this.itemId = itemId;
+        this.fulfillmentCode = fulfillmentCode;
         String method = "미기록";
         for (Store.Fulfillment mode : Store.Fulfillment.values()) {
             if (mode.name().equals(fulfillmentCode)) method = mode.label;

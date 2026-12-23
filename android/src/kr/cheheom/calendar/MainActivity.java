@@ -715,7 +715,7 @@ public final class MainActivity extends Activity {
         if (item.fulfillment.hasVisit() && !Store.isVisit(item.type)) {
             label(details, "방문예정일이 필요합니다", 13, MUTED, false);
         }
-        Button complete = button("완료", true, () -> {
+        Button complete = button("완료", true, () -> confirmCompletion("완료하시겠습니까?", () -> {
             if (!store.completeDeadline(item.id, deadlineDate(item), LocalDate.now(VisitParser.SEOUL))) {
                 toast("완료 상태를 저장할 수 없습니다.");
                 return;
@@ -723,10 +723,10 @@ public final class MainActivity extends Activity {
             VisitReminder.cancel(this, item.id);
             toast("완료목록에 추가했습니다.");
             animateListRemoval(card);
-        });
+        }));
         complete.setContentDescription(title + " 완료");
         LinearLayout.LayoutParams completeLayout = new LinearLayout.LayoutParams(-2, -2);
-        completeLayout.gravity = Gravity.CENTER_VERTICAL;
+        completeLayout.gravity = Gravity.BOTTOM;
         completeLayout.setMarginStart(dp(12));
         entry.addView(complete, completeLayout);
     }
@@ -968,11 +968,35 @@ public final class MainActivity extends Activity {
             addListEmptyState("선택한 기간에 완료한 체험단이 없습니다.");
             return;
         }
-        int number = 1;
         for (Completion item : completed) {
-            LinearLayout entry = swipeCard(card -> confirmCompletionDelete(item, card));
-            label(entry, number++ + ". " + item.title, 17, INK, false)
-                .setTypeface(getResources().getFont(R.font.pretendard_semibold));
+            LinearLayout entry = swipeCardBody();
+            FrameLayout actions = new FrameLayout(this);
+            entry.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout header = new LinearLayout(this);
+            actions.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+            attachSwipeCard(new SwipeRow(entry, target -> confirmCompletionDelete(item, target), actions, header), entry);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = label(header, item.title, 17, INK, false);
+            title.setTypeface(getResources().getFont(R.font.pretendard_semibold));
+            title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            ImageButton restore = new ImageButton(this);
+            restore.setImageResource(R.drawable.ic_completed_undo);
+            restore.setColorFilter(foregroundColor(GREEN));
+            restore.setScaleType(ImageView.ScaleType.CENTER);
+            restore.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x224F6655), null, shape(WHITE)));
+            restore.setContentDescription(item.title + " 완료 취소");
+            restore.setOnClickListener(view -> confirmCompletion("완료를 취소하시겠습니까?", () -> {
+                Store.Item restored = store.restoreCompletion(item);
+                if (restored == null) {
+                    toast("원래 일정을 확인할 수 없거나 저장에 실패했습니다.");
+                    return;
+                }
+                VisitReminder.schedule(this, restored);
+                toast("일정을 다시 진행 중으로 되돌렸습니다.");
+                animateListRemoval((View) entry.getParent());
+            }));
+            header.addView(restore, new LinearLayout.LayoutParams(dp(48), dp(48)));
             label(entry, item.fulfillment + "  ·  " + item.platform, 14, MUTED, false);
             label(entry, "마감일 " + item.deadline + "  ·  완료일 " + item.completedOn, 14, MUTED, false);
         }
@@ -995,7 +1019,7 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmCompletionDelete(Completion item, View card) {
-        showDeleteConfirmation("삭제하시겠습니까?", "완료목록과 새로 내보내는 파일에서 이 기록을 삭제합니다.", false, () -> {
+        showDeleteConfirmation("삭제하시겠습니까?", "완료목록과 새로 내보내는 파일에서 이 기록을 삭제합니다.", () -> {
                 if (store.discardCompletion(item)) animateListRemoval(card);
                 else toast("완료 기록을 삭제할 수 없습니다.");
         });
@@ -1125,14 +1149,14 @@ public final class MainActivity extends Activity {
     private void addVisitCompletionButton(LinearLayout buttons, View card, Store.Item item) {
         Instant available = Store.visitCompletionTime(item);
         if (available == null) return;
-        Button complete = button("방문 완료", true, () -> {
+        Button complete = button("방문 완료", true, () -> confirmCompletion("방문을 완료하시겠습니까?", () -> {
             if (!store.completeVisit(item.id, item.date, item.time, Instant.now())) {
                 toast("방문 완료 상태를 저장할 수 없습니다.");
                 return;
             }
             VisitReminder.cancel(this, item.id);
             animateListRemoval(card);
-        });
+        }));
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
         layout.setMarginStart(dp(8));
         buttons.addView(complete, layout);
@@ -1158,6 +1182,12 @@ public final class MainActivity extends Activity {
             ScrollView current = (ScrollView) content.getParent();
             current.post(() -> current.scrollTo(0, position));
         });
+    }
+
+    private void confirmCompletion(String title, Runnable action) {
+        showPrivate(new AlertDialog.Builder(this).setTitle(title)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("확인", (dialog, which) -> action.run()).create());
     }
 
     private void jellyOut(View view, boolean collapse, Runnable finished) {
@@ -1216,12 +1246,6 @@ public final class MainActivity extends Activity {
         return chip;
     }
 
-    private LinearLayout swipeCard(java.util.function.Consumer<View> onDelete) {
-        LinearLayout area = swipeCardBody();
-        attachSwipeCard(new SwipeRow(area, onDelete, null, null), area);
-        return area;
-    }
-
     private LinearLayout swipeCardBody() {
         LinearLayout area = column();
         area.setBackground(shape(SURFACE));
@@ -1249,7 +1273,7 @@ public final class MainActivity extends Activity {
 
     private final class SwipeRow extends FrameLayout {
         private final ImageButton delete;
-        private final View editButton;
+        private final View actionRow;
         private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
         private final int revealWidth = dp(64);
         private float downX;
@@ -1259,9 +1283,9 @@ public final class MainActivity extends Activity {
         private boolean vertical;
         private boolean open;
 
-        SwipeRow(View card, java.util.function.Consumer<View> onDelete, FrameLayout inlineActions, View editButton) {
+        SwipeRow(View card, java.util.function.Consumer<View> onDelete, FrameLayout inlineActions, View actionRow) {
             super(MainActivity.this);
-            this.editButton = editButton;
+            this.actionRow = actionRow;
             setClickable(true);
             addView(card, new FrameLayout.LayoutParams(-1, -2));
             delete = new ImageButton(MainActivity.this);
@@ -1274,15 +1298,10 @@ public final class MainActivity extends Activity {
             float round = dp(26);
             droplet.setCornerRadii(new float[]{round, round, dp(9), dp(9), round, round, round, round});
             delete.setBackground(droplet);
-            int deleteSize = dp(inlineActions == null ? 52 : 48);
+            int deleteSize = dp(48);
             FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(deleteSize, deleteSize,
                 Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            if (inlineActions == null) {
-                size.rightMargin = dp(8);
-                addView(delete, size);
-            } else {
-                inlineActions.addView(delete, size);
-            }
+            inlineActions.addView(delete, size);
             delete.setVisibility(INVISIBLE);
             delete.setEnabled(false);
             delete.setTranslationX(revealWidth);
@@ -1356,16 +1375,15 @@ public final class MainActivity extends Activity {
             delete.setAlpha(progress);
             delete.setScaleX(0.72f + 0.28f * progress);
             delete.setScaleY(0.72f + 0.28f * progress);
-            resizeEditAction();
+            resizeActionRow();
         }
 
-        private void resizeEditAction() {
-            if (editButton == null) return;
+        private void resizeActionRow() {
             int margin = Math.max(0, Math.min(revealWidth, Math.round(revealWidth - delete.getTranslationX())));
-            FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) editButton.getLayoutParams();
+            FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) actionRow.getLayoutParams();
             if (layout.rightMargin == margin) return;
             layout.rightMargin = margin;
-            editButton.setLayoutParams(layout);
+            actionRow.setLayoutParams(layout);
         }
 
         private void settle(boolean reveal) {
@@ -1379,10 +1397,10 @@ public final class MainActivity extends Activity {
             delete.animate().translationX(reveal ? 0 : revealWidth)
                 .scaleX(reveal ? 1f : 0.72f).scaleY(reveal ? 1f : 0.72f)
                 .alpha(reveal ? 1f : 0f).setDuration(240).setInterpolator(easing)
-                .setUpdateListener(editButton == null ? null : animation -> resizeEditAction()).withEndAction(() -> {
+                .setUpdateListener(animation -> resizeActionRow()).withEndAction(() -> {
                 delete.setVisibility(reveal ? VISIBLE : INVISIBLE);
                 delete.setEnabled(reveal);
-                resizeEditAction();
+                resizeActionRow();
             }).start();
         }
 
@@ -1398,7 +1416,7 @@ public final class MainActivity extends Activity {
         boolean visit = "saved".equals(item.state) && Store.isVisit(item.type);
         String message = visit && !item.deadline.isEmpty() ? "방문 일정과 연결된 캠페인 마감일을 함께 삭제합니다."
             : "이 일정을 목록에서 삭제합니다.";
-        showDeleteConfirmation("삭제하시겠습니까?", message, false, () -> {
+        showDeleteConfirmation("삭제하시겠습니까?", message, () -> {
             boolean discarded;
             savingRemoval = true;
             try {
@@ -1414,10 +1432,6 @@ public final class MainActivity extends Activity {
     }
 
     private void showDeleteConfirmation(String title, String message, Runnable onDelete) {
-        showDeleteConfirmation(title, message, true, onDelete);
-    }
-
-    private void showDeleteConfirmation(String title, String message, boolean animateDialog, Runnable onDelete) {
         LinearLayout body = dialogBody();
         label(body, PopupStyle.sentences(message), 16, INK, false);
         LinearLayout footer = row(body);
@@ -1435,16 +1449,8 @@ public final class MainActivity extends Activity {
         delete.setOnClickListener(view -> {
             delete.setEnabled(false);
             cancel.setEnabled(false);
-            Runnable confirm = () -> {
-                dialog.dismiss();
-                onDelete.run();
-            };
-            if (animateDialog) {
-                dialog.setCancelable(false);
-                jellyOut(body, false, confirm);
-            } else {
-                confirm.run();
-            }
+            dialog.dismiss();
+            onDelete.run();
         });
         showPrivate(dialog);
     }
@@ -1852,8 +1858,6 @@ public final class MainActivity extends Activity {
         noDeadline.setTextSize(13);
         noDeadline.setTextColor(foregroundColor(MUTED));
         noDeadline.setGravity(Gravity.CENTER_VERTICAL);
-        noDeadline.setButtonTintList(null);
-        noDeadline.setButtonDrawable(R.drawable.deadline_checkbox);
         noDeadline.setPaddingRelative(dp(6), 0, 0, 0);
         noDeadline.setMinHeight(dp(48));
         noDeadline.setChecked(item.noDeadline);
