@@ -4,11 +4,11 @@
 
 ## 배포 현황 · 2026년 12월 23일
 
-**Android 0.1.119 (120)**를 Google Play 내부 테스터에게 배포했다. [배포 및 검증 기록](docs/activity-log-qa.md)
+**Android 0.1.120 (121)**을 Google Play 내부 테스터에게 배포했다. [배포 및 검증 기록](docs/activity-log-qa.md)
 
 | 구분 | 패키지 | 버전 |
 | --- | --- | --- |
-| Google Play 내부 테스트 | `com.experience_log` | 0.1.119 (120) |
+| Google Play 내부 테스트 | `com.experience_log` | 0.1.120 (121) |
 | S22 로컬 테스트 소스 | `kr.cheheom.calendar` | 0.1.120-s22 (121) |
 | iOS · iPadOS 소스 | `kr.cheheom.calendar.ios` (기본값) | 0.1.120 |
 

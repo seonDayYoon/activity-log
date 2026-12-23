@@ -4,6 +4,7 @@
 
 ### Android
 
+- 2026년 12월 23일 17:53(KST) Google Play 내부 테스트 트랙의 최신 출시가 **체험로그 0.1.120 · 내부 테스트**로 바뀌었다. 출시 요약에서 코드 121과 **내부 테스터에게 제공됨**을 확인했다. 네이티브 디버그 기호 미등록 경고 1건이 있었다.
 - 서명 검증을 통과했고 코드 120과 업로드 인증서가 일치했다. 패키지는 `com.experience_log`, 서명된 AAB의 SHA-256은 `DE72C6246AEB80B8CDB84BA8EA0A3FA45A96D0C693331B54671E6B7F34FFECD5`이다.
 
 - 릴리스 AAB 빌드와 ParserCheck를 통과했다. 연말에 닫아도 24시간이 지나기 직전까지 숨기며, 만료 시점에는 새로 계산한 내일의 미완료 방문만 센다.
@@ -13,6 +14,7 @@
 
 ### iOS
 
+- [main 검증 결과](https://github.com/seonDayYoon/activity-log/actions/runs/51290702231)에서도 자동 검사, 시뮬레이터 컴파일, 앱 패키징 및 결과물 등록이 모두 성공했다.
 - [검증한 소스](https://github.com/seonDayYoon/activity-log/commit/d40600aa4ceb460041f3764d45bea36009a274b5)로 [자동 검사와 시뮬레이터 빌드](https://github.com/seonDayYoon/activity-log/actions/runs/51284532614)를 통과했다. 최초 실행은 Mac 배정 지연으로 취소돼 검증 브랜치에서 실행기만 Intel Mac으로 바꿨다.
 - 한국 시간 연말과 자정, 숨김 만료 1초 전과 만료 시점, 다음 날 방문 유무를 검사했다. 초안, 방문 완료, 전체 완료, 배송, 마감 전용 일정은 건수에서 제외한다.
 - TestFlight 업로드와 iPhone 화면 검증은 진행하지 않았다. [실기기 확인 항목](iOS-테스트-배포.md)에서 배너, 동작 줄이기, 재실행과 알림을 확인한다.
